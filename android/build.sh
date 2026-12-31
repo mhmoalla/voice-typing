@@ -30,6 +30,24 @@ model() { # نام، چکیده
     echo "$2  work/assets/models/$1" | sha256sum -c -
 }
 
+words() { # واژه‌نامه‌ی سوایپ و پیشنهاد کلمه
+    if [ -f work/assets/words/fa.txt ]; then return; fi
+    mkdir -p work/lists work/words
+    local F=https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
+    curl -fsSL --retry 5 https://files.pythonhosted.org/packages/14/85/02f95ca414a5d629239a3fde8f4134a2355dd023044219192e48562dee71/hazm-0.12.1-py3-none-any.whl -o work/lists/hazm.whl
+    curl -fsSL --retry 5 $F/fa/fa_full.txt -o work/lists/fa.txt
+    curl -fsSL --retry 5 $F/en/en_50k.txt -o work/lists/en.txt
+    (cd work/lists && sha256sum -c -) <<< "91507896f5b77dcfe26c710b457801e1204ab0d86dcb756a7ab5912719108db0  hazm.whl
+e46be953c3a0b3db74ea307c6f6a21ce2c72217bde0ab1d79b3809209ab52501  fa.txt
+5351ff405b1126ef555791dd4d9798a48e3e9a501a9fc481a9da957752cfb458  en.txt"
+    python3 words/make.py work/lists/hazm.whl work/lists/fa.txt work/lists/en.txt work/words
+    mkdir -p work/classes-test
+    javac -nowarn -encoding UTF-8 -d work/classes-test src/ir/moalla/voicetype/Words.java test/SwipeTest.java
+    java -cp work/classes-test ir.moalla.voicetype.SwipeTest work/words
+    mkdir -p work/assets/words
+    cp work/words/*.txt words/LICENSES.txt work/assets/words/
+}
+
 native() { # abi
     if [ -f "work/lib/$1/libvoice.so" ]; then return; fi
     local T C
@@ -80,6 +98,7 @@ cp ../src/fonts/*.ttf ../src/fonts/Vazirmatn-LICENSE.txt ../engine/TinyASR-LICEN
 engine
 model fa.tzf a80a02ad9ebf8d07b44ab748f7117a76406dab060b4db24d919095e4aab18d8e
 model silero_vad.onnx f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31
+words
 if [ "$1" = release ]; then
     native arm64-v8a
     native armeabi-v7a

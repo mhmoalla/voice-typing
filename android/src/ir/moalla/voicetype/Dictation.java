@@ -49,7 +49,7 @@ final class Dictation implements Engine.Listener, Mic.Listener {
     private int session, firstSession;
     private String partial = "";
     private final StringBuilder outbox = new StringBuilder(), typed = new StringBuilder();
-    private boolean ended, mute, flushing, slow, silentTold, loading;
+    private boolean ended, mute, flushing, slow, silentTold, loading, spoken;
     private long heard, startedAt;
     private volatile float level, peak;
 
@@ -126,6 +126,7 @@ final class Dictation implements Engine.Listener, Mic.Listener {
 
     /** کادر عوض شد: کادر تازه از صفر شروع می‌شود. */
     void fieldChanged(Host h) {
+        if (host == h) spoken = false;
         if (host != h || state == State.IDLE) return;
         if (state == State.FINISHING) { mute = true; typer.begin(); }
         else cut();
@@ -147,6 +148,13 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         outbox.setLength(0);
         typer.begin();
         engine.start(session, Settings.words(), Settings.lowCpu());
+    }
+
+    /** آیا آخرین چیزِ کادر را صدا نوشته (پس ته آن یک فاصله هست)؟ فقط یک بار «بله» می‌گوید. */
+    boolean spoken() {
+        boolean s = spoken;
+        spoken = false;
+        return s;
     }
 
     void undo(Host h) {
@@ -318,7 +326,8 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         outbox.setLength(0);
         Conn c = host.conn();
         if (c == null) return;
-        if (!typer.write(c, text, live && !c.finalOnly() ? liveText() : "") && state == State.LISTENING) cut();
+        if (!typer.write(c, text, live && !c.finalOnly() ? liveText() : "")) { if (state == State.LISTENING) cut(); }
+        else if (typer.hasLive() || !text.isEmpty()) spoken = !typer.hasLive();
     }
 
     private static final Set<String>

@@ -3,46 +3,68 @@ package ir.moalla.voicetype;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.Shader;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
-import android.os.SystemClock;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.FrameLayout;
+import android.widget.GridView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/** کیبورد صوتی: یک میکروفون بزرگ و چند کلیدِ لازم برای درست کردن متن. */
-public final class VoiceKeyboard extends InputMethodService implements Dictation.Host {
+/** کیبورد کامل فارسی و انگلیسی، شبیه جیبورد، که میکروفون بزرگش همیشه بالای کلیدهاست. */
+public final class VoiceKeyboard extends InputMethodService implements Dictation.Host, Keys.Host {
+    private enum Page { LETTERS, SYMBOLS, MORE, NUMBERS, PHONE }
+
+    /** واژه‌نامه‌ها یک بار و بیرون از نخ اصلی خوانده می‌شوند. */
+    private static final ExecutorService READER = Executors.newSingleThreadExecutor();
+    private static final Words[] WORDS = new Words[2];
+    private static final int WORD_MAX = 48;
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private Dictation dictation;
     private Ui ui;
-    private TextView status;
-    private ImageView enter;
-    private Button button;
-    private boolean fresh = true; // همین حالا از کیبورد دیگری به این‌جا آمده‌اند
+    private MicBar mic;
+    private Keys keys;
+    private FrameLayout board;
+    private LinearLayout ideas;
+    private View emoji, undo, tools;
+    private Page page = Page.LETTERS;
+    private boolean persian = true, secret, helped;
+    private long shiftAt;
     private String said;
-    private final Runnable forget = () -> { said = null; changed(); };
+    /** کلمه‌ای که با سوایپ آمده و هنوز همان‌جا پیش از مکان‌نماست. */
+    private String swiped = "";
+    /** فاصله‌ی آخر را خود کیبورد گذاشته است؛ علامت بعدی جای آن می‌نشیند. */
+    private boolean softSpace;
+    private int asked;
+    private List<String> shown = new ArrayList<>();
+    private final Runnable forget = () -> { said = null; changed(); }, think = this::think;
 
     @Override public void onCreate() {
         super.onCreate();
         Settings.open(this);
         dictation = Dictation.get(this);
+        persian = Settings.persian();
     }
 
     @Override public boolean onEvaluateFullscreenMode() { return false; }
@@ -50,7 +72,6 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         setInputView(onCreateInputView());
-        changed();
     }
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
@@ -60,14 +81,37 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        int kind = info.inputType & InputType.TYPE_MASK_CLASS, form = info.inputType & InputType.TYPE_MASK_VARIATION;
+        boolean text = kind == InputType.TYPE_CLASS_TEXT;
+        secret = (text && (form == InputType.TYPE_TEXT_VARIATION_PASSWORD || form == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD || form == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD))
+            || (kind == InputType.TYPE_CLASS_NUMBER && form == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        boolean latin = secret || (text && (form == InputType.TYPE_TEXT_VARIATION_URI || form == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || form == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS));
+        helped = text && !latin && (info.inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0;
         int a = info.imeOptions & EditorInfo.IME_MASK_ACTION;
         boolean line = (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
-        enter.setImageResource(line ? R.drawable.ic_enter : a == EditorInfo.IME_ACTION_SEND ? R.drawable.ic_send
-            : a == EditorInfo.IME_ACTION_SEARCH ? R.drawable.ic_search : R.drawable.ic_enter);
-        boolean begin = fresh && Settings.autoStart() && Dictation.allowed(this);
-        fresh = false;
-        if (begin && dictation.state() == Dictation.State.IDLE) dictation.start(this);
-        else { dictation.preload(); changed(); }
+        keys.enterIcon(line ? R.drawable.ic_enter : a == EditorInfo.IME_ACTION_SEND ? R.drawable.ic_send : a == EditorInfo.IME_ACTION_SEARCH ? R.drawable.ic_search : R.drawable.ic_enter);
+        if (!restarting) {
+            // نشانی سایت و ایمیل و رمز انگلیسی است؛ زبانی که کاربر برای بقیه‌ی جاها انتخاب کرده عوض نمی‌شود
+            persian = !latin && Settings.persian();
+            swiped = "";
+            softSpace = false;
+            closeEmoji();
+            show(kind == InputType.TYPE_CLASS_PHONE ? Page.PHONE : kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_DATETIME ? Page.NUMBERS : Page.LETTERS);
+            if (secret && dictation.mine(this)) dictation.stop();
+            if (Settings.autoStart() && !secret && dictation.state() == Dictation.State.IDLE && Dictation.allowed(this)) dictation.start(this);
+            else if (!secret && Dictation.allowed(this)) dictation.preload();
+        }
+        ideas(new ArrayList<>());
+        read();
+        capital();
+        thinkSoon();
+        changed();
+    }
+
+    @Override public void onUpdateSelection(int os, int oe, int ns, int ne, int cs, int ce) {
+        super.onUpdateSelection(os, oe, ns, ne, cs, ce);
+        capital();
+        thinkSoon();
     }
 
     @Override public void onFinishInputView(boolean finishing) {
@@ -89,20 +133,22 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
     }
 
     @Override public void changed() {
-        if (status == null) return;
-        Dictation.State s = dictation.mine(this) ? dictation.state() : Dictation.State.IDLE;
-        button.state(s);
-        status.setTextColor(said != null ? ui.red : ui.dim);
-        status.setText(said != null ? said
-            : s == Dictation.State.LISTENING ? (dictation.loading() ? "در حال آماده شدن…  حرف بزنید، چیزی جا نمی‌ماند" : "می‌شنوم…  " + Ui.time(dictation.seconds()))
-            : s == Dictation.State.FINISHING ? "در حال نوشتن آخرین جمله…"
-            : Dictation.allowed(this) ? "روی میکروفون بزنید و حرف بزنید" : "برای شنیدن، اجازه‌ی میکروفون لازم است");
+        if (mic == null) return;
+        boolean busy = dictation.mine(this);
+        mic.show(busy ? dictation.state() : Dictation.State.IDLE, said, secret ? "در کادر رمز، میکروفون خاموش است" : null);
+        boolean list = !busy && said == null && !secret && !shown.isEmpty();
+        ideas.setVisibility(list ? View.VISIBLE : View.GONE);
+        undo.setVisibility(list || secret ? View.GONE : View.VISIBLE);
+        tools.setVisibility(list || busy ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) mic.getLayoutParams();
+        int w = list ? ui.dp(62) : 0;
+        if (p.width != w) { p.width = w; p.weight = list ? 0 : 1; mic.setLayoutParams(p); where(); }
     }
 
     @Override public void message(String text) {
         said = text;
         main.removeCallbacks(forget);
-        main.postDelayed(forget, 5000);
+        main.postDelayed(forget, 4500);
         changed();
     }
 
@@ -110,187 +156,353 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
 
     @Override public View onCreateInputView() {
         ui = new Ui(this);
-        LinearLayout all = new LinearLayout(this);
-        all.setOrientation(LinearLayout.VERTICAL);
-        all.setLayoutDirection(View.LAYOUT_DIRECTION_LTR); // جای کلیدها مثل کیبوردهای معمولی
-        all.setBackgroundColor(ui.bg);
-        int pad = ui.dp(6);
-        all.setPadding(pad, pad, pad, pad);
-
-        LinearLayout top = row();
-        top.addView(key(icon(R.drawable.ic_settings, ui.dim), 0, v -> openApp(false), "تنظیمات"), new LinearLayout.LayoutParams(ui.dp(46), ui.dp(42)));
-        status = ui.label("", 14, ui.dim, 1);
-        status.setGravity(Gravity.CENTER);
-        status.setMaxLines(2);
-        status.setTextDirection(View.TEXT_DIRECTION_RTL);
-        top.addView(status, new LinearLayout.LayoutParams(0, ui.dp(42), 1));
-        top.addView(key(icon(R.drawable.ic_undo, ui.dim), 0, v -> dictation.undo(this), "پاک کردن آخرین جمله"), new LinearLayout.LayoutParams(ui.dp(46), ui.dp(42)));
-        all.addView(top);
-
-        button = new Button();
-        button.setContentDescription("میکروفون");
-        button.setOnClickListener(v -> {
-            Ui.tap(v);
-            if (Dictation.allowed(this)) dictation.toggle(this); else openApp(true);
-        });
         boolean wide = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        all.addView(button, new LinearLayout.LayoutParams(-1, ui.dp(wide ? 84 : 128)));
+        FrameLayout all = new FrameLayout(this);
+        all.setLayoutDirection(View.LAYOUT_DIRECTION_LTR); // جای کلیدها مثل کیبوردهای معمولی
+        all.setBackgroundColor(ui.board);
 
-        LinearLayout bottom = row();
-        add(bottom, key(icon(R.drawable.ic_keyboard, ui.text), ui.key, v -> back(), "کیبورد قبلی"), 1.3f);
-        add(bottom, key(letter("؟"), ui.key, v -> dictation.mark(this, "؟"), "علامت سؤال"), 1);
-        add(bottom, key(letter("،"), ui.key, v -> dictation.mark(this, "،"), "ویرگول"), 1);
-        add(bottom, key(letter("فاصله"), ui.key, v -> type(" "), "فاصله"), 2.6f);
-        add(bottom, key(letter("."), ui.key, v -> dictation.mark(this, "."), "نقطه"), 1);
-        View erase = key(icon(R.drawable.ic_backspace, ui.text), ui.key, null, "پاک کردن");
-        repeat(erase);
-        add(bottom, erase, 1.3f);
-        enter = icon(R.drawable.ic_enter, Color.WHITE);
-        add(bottom, key(enter, ui.accent, v -> enter(), "ورود"), 1.3f);
-        all.addView(bottom);
+        int top = ui.dp(wide ? 42 : 56), side = ui.dp(44), pad = ui.dp(3), key = ui.dp(wide ? 40 : 54);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(pad, 0, pad, 0);
+        tools = tool(R.drawable.ic_settings, "تنظیمات", v -> openApp(false));
+        undo = tool(R.drawable.ic_undo, "پاک کردن آخرین جمله", v -> dictation.undo(this));
+        bar.addView(tools, new LinearLayout.LayoutParams(side, side));
+        bar.addView(undo, new LinearLayout.LayoutParams(side, side));
+        ideas = new LinearLayout(this);
+        ideas.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(ideas, new LinearLayout.LayoutParams(0, -1, 1));
+        mic = new MicBar(this, ui, dictation);
+        mic.setOnClickListener(v -> {
+            if (secret) return;
+            Ui.tap(v);
+            swiped = "";
+            softSpace = false;
+            if (Dictation.allowed(this)) { said = null; dictation.toggle(this); } else openApp(true);
+        });
+        LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(0, ui.dp(wide ? 36 : 46), 1);
+        m.setMargins(ui.dp(4), 0, ui.dp(4), 0);
+        bar.addView(mic, m);
+        all.addView(bar, new FrameLayout.LayoutParams(-1, top));
+
+        keys = new Keys(this, ui, this, key);
+        board = new FrameLayout(this);
+        FrameLayout.LayoutParams k = new FrameLayout.LayoutParams(-1, -2);
+        k.setMargins(pad, top, pad, ui.dp(4));
+        all.addView(keys, k);
+        all.addView(board, new FrameLayout.LayoutParams(k));
+        // هم‌اندازه‌ی کل کیبورد است تا حرف بزرگ‌شده‌ی ردیف بالا هم دیده شود
+        all.addView(keys.over(), new FrameLayout.LayoutParams(-1, top + key * 4));
+        emoji = null;
+        show(page);
 
         Window w = getWindow().getWindow();
         if (w != null) {
-            w.setNavigationBarColor(ui.bg);
+            w.setNavigationBarColor(ui.board);
             if (Build.VERSION.SDK_INT >= 26) {
                 int f = w.getDecorView().getSystemUiVisibility(), light = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
                 w.getDecorView().setSystemUiVisibility(ui.dark ? f & ~light : f | light);
             }
         }
+        where();
         changed();
         return all;
     }
 
-    private LinearLayout row() {
-        LinearLayout l = new LinearLayout(this);
-        l.setGravity(Gravity.CENTER_VERTICAL);
-        return l;
+    private void where() {
+        if (Flavor.TEST) mic.postDelayed(() -> {
+            int[] at = new int[2];
+            mic.getLocationOnScreen(at);
+            Log.i("VoiceType", "MICBAR " + (at[0] + mic.getWidth() / 2) + " " + (at[1] + mic.getHeight() / 2));
+        }, 700);
     }
 
-    private void add(LinearLayout row, View v, float weight) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ui.dp(50), weight);
-        p.setMargins(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
-        row.addView(v, p);
-    }
-
-    private ImageView icon(int id, int color) {
+    private View tool(int icon, String name, View.OnClickListener go) {
         ImageView i = new ImageView(this);
-        i.setImageResource(id);
-        i.setImageTintList(ColorStateList.valueOf(color));
+        i.setImageResource(icon);
+        i.setImageTintList(ColorStateList.valueOf(ui.dim));
+        int p = ui.dp(11);
+        i.setPadding(p, p, p, p);
+        i.setBackground(ui.press(0, 22, 0));
+        i.setContentDescription(name);
+        i.setOnClickListener(v -> { Ui.tap(v); go.onClick(v); });
         return i;
     }
 
-    private TextView letter(String s) {
-        TextView t = ui.label(s, s.length() > 1 ? 13 : 20, s.length() > 1 ? ui.faint : ui.text, 1);
-        t.setGravity(Gravity.CENTER);
-        return t;
+    private void show(Page p) {
+        page = p;
+        keys.shift(0);
+        keys.swiping(p == Page.LETTERS && !secret && Settings.swipe());
+        keys.show(p == Page.NUMBERS || p == Page.PHONE ? Board.numbers(p == Page.PHONE)
+            : p == Page.LETTERS ? Board.letters(persian) : Board.symbols(persian, p == Page.MORE));
     }
 
-    private View key(View inside, int fill, View.OnClickListener action, String name) {
-        FrameLayout f = new FrameLayout(this);
-        f.setBackground(ui.press(fill, 10, fill == ui.key && !ui.dark ? ui.line : 0));
-        int s = inside instanceof ImageView ? ui.dp(22) : -1;
-        f.addView(inside, new FrameLayout.LayoutParams(s, s, Gravity.CENTER));
-        f.setContentDescription(name);
-        if (action != null) f.setOnClickListener(v -> { Ui.tap(v); action.onClick(v); });
-        return f;
+    /** اول جمله‌ی انگلیسی خودش بزرگ می‌شود. */
+    private void capital() {
+        if (keys == null || persian || page != Page.LETTERS || keys.shift() == 2) return;
+        InputConnection ic = getCurrentInputConnection();
+        EditorInfo i = getCurrentInputEditorInfo();
+        keys.shift(ic != null && i != null && i.inputType != 0 && ic.getCursorCapsMode(i.inputType) != 0 ? 1 : 0);
+    }
+
+    // ---------- واژه‌نامه، سوایپ و پیشنهاد ----------
+
+    private Words words() { synchronized (WORDS) { return WORDS[persian ? 0 : 1]; } }
+
+    private void read() {
+        if (!helped && !Settings.swipe()) return;
+        boolean fa = persian;
+        if (words() != null) return;
+        String own = fa ? Settings.words() : "";
+        READER.execute(() -> {
+            synchronized (WORDS) { if (WORDS[fa ? 0 : 1] != null) return; }
+            try {
+                Words w = new Words(getAssets().open("words/" + (fa ? "fa" : "en") + ".txt"), fa, own);
+                synchronized (WORDS) { WORDS[fa ? 0 : 1] = w; }
+                if (Flavor.TEST) Log.i("VoiceType", "WORDS " + (fa ? "fa " : "en ") + w.size());
+                main.post(this::thinkSoon);
+            } catch (IOException e) { throw new IllegalStateException(e); }
+        });
+    }
+
+    /** کلمه‌ای که مکان‌نما ته آن است. */
+    private static String wordBefore(InputConnection ic) {
+        CharSequence s = ic == null ? null : ic.getTextBeforeCursor(WORD_MAX, 0);
+        if (s == null) return "";
+        int i = s.length();
+        while (i > 0 && (Character.isLetter(s.charAt(i - 1)) || s.charAt(i - 1) == '\u200c' || s.charAt(i - 1) == '\'')) i--;
+        return s.subSequence(i, s.length()).toString();
+    }
+
+    private void thinkSoon() {
+        main.removeCallbacks(think);
+        main.postDelayed(think, 60);
+    }
+
+    private void think() {
+        if (!helped || dictation.mine(this)) { ideas(new ArrayList<>()); return; }
+        String w = wordBefore(getCurrentInputConnection());
+        if (!swiped.isEmpty() && w.equals(swiped)) return; // پیشنهادهای خود سوایپ می‌مانند
+        swiped = "";
+        Words d = words();
+        int id = ++asked;
+        if (!Settings.suggest() || w.isEmpty() || d == null || w.length() >= WORD_MAX) { ideas(new ArrayList<>()); return; }
+        boolean big = !persian && Character.isUpperCase(w.charAt(0));
+        READER.execute(() -> {
+            List<String> l = d.suggest(w, 3);
+            for (int i = 0; i < l.size(); i++) if (big) l.set(i, capital(l.get(i)));
+            // آن‌چه خود کاربر نوشته همیشه یکی از گزینه‌هاست
+            if (!l.contains(w)) { if (l.size() == 3) l.remove(2); l.add(Math.min(1, l.size()), w); }
+            main.post(() -> { if (id == asked) ideas(l); });
+        });
+    }
+
+    private static String capital(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1); }
+
+    /** بهترین گزینه وسط است، مثل جیبورد. */
+    private void ideas(List<String> l) {
+        if (ideas == null || l.equals(shown)) return;
+        shown = l;
+        ideas.removeAllViews();
+        int[] order = l.size() == 3 ? new int[] { 1, 0, 2 } : l.size() == 2 ? new int[] { 1, 0 } : new int[] { 0 };
+        if (!l.isEmpty()) for (int i = 0; i < order.length; i++) {
+            if (i > 0) {
+                View line = new View(this);
+                line.setBackgroundColor(ui.line);
+                ideas.addView(line, new LinearLayout.LayoutParams(Math.max(1, ui.dp(1)), ui.dp(22)));
+            }
+            String s = l.get(order[i]);
+            TextView t = ui.label(s, 17, ui.text, order[i] == 0 ? 1 : 0);
+            t.setGravity(Gravity.CENTER);
+            t.setSingleLine();
+            t.setEllipsize(TextUtils.TruncateAt.START);
+            t.setPadding(ui.dp(4), 0, ui.dp(4), 0);
+            t.setBackground(ui.press(0, 12, 0));
+            t.setOnClickListener(v -> { Ui.tap(v); pick(s); });
+            ideas.addView(t, new LinearLayout.LayoutParams(0, -1, 1));
+        }
+        if (Flavor.TEST) Log.i("VoiceType", "IDEAS " + l);
+        changed();
+    }
+
+    private void pick(String s) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        String w = wordBefore(ic);
+        boolean swipe = !swiped.isEmpty() && w.equals(swiped);
+        ic.beginBatchEdit();
+        ic.deleteSurroundingText(w.length(), 0);
+        ic.commitText(swipe ? s : s + " ", 1);
+        ic.endBatchEdit();
+        if (swipe) { swiped = s; return; } // شاید باز هم گزینه‌ی دیگری را بخواهد
+        softSpace = true;
+        ideas(new ArrayList<>());
+    }
+
+    @Override public void swipe(float[] x, float[] y, int n) {
+        Words d = words();
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        if (d == null) { read(); message("واژه‌نامه دارد آماده می‌شود؛ یک لحظه بعد دوباره بکشید."); return; }
+        String letters = persian ? Words.PERSIAN : Words.ENGLISH;
+        float[][] c = keys.centers(letters);
+        int k = letters.length();
+        List<String> l = d.swipe(x, y, n, c[0], c[1], c[0][k], c[1][k], 3);
+        if (l.isEmpty()) { message("این شکل را نشناختم؛ دوباره بکشید."); return; }
+        if (keys.shift() > 0) for (int i = 0; i < l.size(); i++) l.set(i, keys.shift() == 2 ? l.get(i).toUpperCase(java.util.Locale.ENGLISH) : capital(l.get(i)));
+        if (dictation.mine(this)) dictation.touch();
+        dictation.spoken();
+        CharSequence b = ic.getTextBeforeCursor(1, 0);
+        boolean gap = b != null && b.length() == 1 && (Character.isLetterOrDigit(b.charAt(0)) || ".،؛:؟!,;?)»…".indexOf(b.charAt(0)) >= 0);
+        ic.commitText((gap ? " " : "") + l.get(0), 1);
+        swiped = l.get(0);
+        softSpace = false;
+        asked++;
+        if (Flavor.TEST) Log.i("VoiceType", "SWIPE " + l);
+        if (keys.shift() == 1) keys.shift(0);
+        ideas(l);
+    }
+
+    // ---------- ایموجی ----------
+
+    private void toggleEmoji() {
+        if (emoji != null) { closeEmoji(); return; }
+        List<String> all = Emoji.list();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(ui.board);
+        box.setClickable(true);
+        GridView g = new GridView(this);
+        g.setNumColumns(GridView.AUTO_FIT);
+        g.setColumnWidth(ui.dp(44));
+        g.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+        g.setSelector(ui.press(0, 10, 0));
+        g.setAdapter(new ArrayAdapter<String>(this, 0, all) {
+            @Override public View getView(int at, View old, ViewGroup parent) {
+                TextView t = old instanceof TextView ? (TextView) old : new TextView(VoiceKeyboard.this);
+                t.setText(getItem(at));
+                t.setTextSize(25);
+                t.setTextColor(ui.text);
+                t.setGravity(Gravity.CENTER);
+                t.setLayoutParams(new AdapterView.LayoutParams(-1, ui.dp(46)));
+                return t;
+            }
+        });
+        g.setOnItemClickListener((x, v, at, id) -> { Ui.tap(v); text(all.get(at)); Emoji.used(all.get(at)); });
+        box.addView(g, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout foot = new LinearLayout(this);
+        TextView back = ui.label(persian ? "الفبا" : "ABC", 15, ui.text, 1);
+        back.setGravity(Gravity.CENTER);
+        back.setBackground(ui.press(ui.special, 22, 0));
+        back.setOnClickListener(v -> { Ui.tap(v); closeEmoji(); });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ui.dp(84), ui.dp(44));
+        p.setMargins(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+        foot.addView(back, p);
+        foot.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        View erase = tool(R.drawable.ic_backspace, "پاک کردن", v -> key(Board.ERASE));
+        erase.setBackground(ui.press(ui.special, 9, 0));
+        foot.addView(erase, new LinearLayout.LayoutParams(p));
+        box.addView(foot);
+        emoji = box;
+        board.addView(box, new FrameLayout.LayoutParams(-1, keys.getHeight()));
+    }
+
+    private void closeEmoji() {
+        if (emoji == null) return;
+        board.removeView(emoji);
+        emoji = null;
     }
 
     // ---------- کلیدها ----------
 
-    private void type(String s) {
-        InputConnection ic = getCurrentInputConnection();
-        if (ic == null) return;
-        if (dictation.mine(this)) dictation.touch();
-        ic.commitText(s, 1);
+    private static boolean spaceBefore(InputConnection ic) {
+        CharSequence b = ic.getTextBeforeCursor(1, 0);
+        return b != null && b.length() == 1 && b.charAt(0) == ' ';
     }
 
-    private void enter() {
-        if (dictation.mine(this)) dictation.touch();
-        EditorInfo i = getCurrentInputEditorInfo();
+    @Override public void text(String s) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        boolean mark = s.length() == 1 && ".،؛:؟!,;?".contains(s), letter = Character.isLetter(s.charAt(0));
+        if (dictation.mine(this)) dictation.touch();
+        if (dictation.spoken() && mark && spaceBefore(ic)) dictation.mark(this, s);
+        else {
+            ic.beginBatchEdit();
+            if (mark && softSpace && spaceBefore(ic)) ic.deleteSurroundingText(1, 0);
+            // حرفی که بعد از یک کلمه‌ی سوایپ‌شده زده می‌شود، شروع کلمه‌ی بعدی است
+            ic.commitText(letter && !swiped.isEmpty() && wordBefore(ic).equals(swiped) ? " " + s : s, 1);
+            ic.endBatchEdit();
+        }
+        swiped = "";
+        softSpace = false;
+        if (keys.shift() == 1) keys.shift(0);
+    }
+
+    @Override public boolean hold(int code) {
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker();
+        return true;
+    }
+
+    @Override public void key(int code) {
+        InputConnection ic = getCurrentInputConnection();
+        switch (code) {
+            case Board.SHIFT:
+                long now = System.currentTimeMillis();
+                keys.shift(keys.shift() == 2 ? 0 : keys.shift() == 1 && now - shiftAt < 350 ? 2 : keys.shift() == 1 ? 0 : 1);
+                shiftAt = now;
+                return;
+            case Board.LANG:
+                persian = !persian;
+                if (!secret) Settings.set("persian", persian);
+                show(page == Page.NUMBERS || page == Page.PHONE ? Page.LETTERS : page);
+                swiped = "";
+                read();
+                capital();
+                thinkSoon();
+                return;
+            case Board.EMOJI: toggleEmoji(); return;
+            case Board.SYMBOLS: show(Page.SYMBOLS); return;
+            case Board.MORE: show(page == Page.MORE ? Page.SYMBOLS : Page.MORE); return;
+            case Board.LETTERS: show(Page.LETTERS); capital(); return;
+        }
+        if (ic == null) return;
+        if (dictation.mine(this)) dictation.touch();
+        boolean ours = dictation.spoken() || softSpace; // فاصله همین حالا هم گذاشته شده است
+        String last = swiped;
+        swiped = "";
+        softSpace = false;
+        switch (code) {
+            case Board.SPACE:
+                if (!ours || !spaceBefore(ic)) ic.commitText(" ", 1);
+                if (page == Page.SYMBOLS || page == Page.MORE) show(Page.LETTERS);
+                break;
+            case Board.HALF_SPACE: ic.commitText("\u200c", 1); break;
+            case Board.ERASE:
+                // کلمه‌ی سوایپ‌شده یک‌جا پاک می‌شود
+                if (!last.isEmpty() && wordBefore(ic).equals(last) && TextUtils.isEmpty(ic.getSelectedText(0))) ic.deleteSurroundingText(last.length(), 0);
+                else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+                break;
+            case Board.ENTER: enter(ic); break;
+        }
+    }
+
+    @Override public void move(boolean right) {
+        if (dictation.mine(this)) dictation.touch();
+        dictation.spoken();
+        swiped = "";
+        softSpace = false;
+        sendDownUpKeyEvents(right ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT);
+    }
+
+    private void enter(InputConnection ic) {
+        EditorInfo i = getCurrentInputEditorInfo();
         int a = i.imeOptions & EditorInfo.IME_MASK_ACTION;
         if ((i.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 && a != EditorInfo.IME_ACTION_NONE && a != EditorInfo.IME_ACTION_UNSPECIFIED) ic.performEditorAction(a);
         else sendKeyChar('\n');
     }
 
-    private void repeat(View v) {
-        Runnable again = new Runnable() {
-            @Override public void run() { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); main.postDelayed(this, 60); }
-        };
-        v.setOnTouchListener((x, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                Ui.tap(x);
-                x.setPressed(true);
-                if (dictation.mine(this)) dictation.touch();
-                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
-                main.postDelayed(again, 400);
-            } else if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                x.setPressed(false);
-                main.removeCallbacks(again);
-            }
-            return true;
-        });
-    }
-
-    /** برگشتن به کیبوردی که پیش از این بود. */
-    private void back() {
-        boolean ok;
-        if (Build.VERSION.SDK_INT >= 28) ok = switchToPreviousInputMethod();
-        else {
-            Window w = getWindow().getWindow();
-            IBinder token = w == null ? null : w.getAttributes().token;
-            ok = token != null && manager().switchToLastInputMethod(token);
-        }
-        if (!ok) manager().showInputMethodPicker();
-    }
-
-    private InputMethodManager manager() { return (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE); }
-
     private void openApp(boolean mic) {
         startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("mic", mic));
         requestHideSelf(0);
-    }
-
-    /** میکروفون بزرگ وسط، با موج صدا در دو طرفش. */
-    private final class Button extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private Dictation.State state = Dictation.State.IDLE;
-        private float smooth;
-
-        Button() { super(VoiceKeyboard.this); }
-
-        void state(Dictation.State s) { state = s; invalidate(); }
-
-        @Override protected void onDraw(Canvas c) {
-            float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(ui.dp(39), y - ui.dp(9));
-            boolean on = state == Dictation.State.LISTENING;
-            double phase = SystemClock.elapsedRealtime() / 1000.0;
-            smooth += ((on ? dictation.level() : 0) - smooth) * 0.35f;
-            float loud = (float) Math.min(1, Math.sqrt(smooth) * 1.7);
-            if (on) {
-                p.setColor(ui.accentSoft);
-                c.drawCircle(x, y, r + ui.dp(3) + loud * ui.dp(12), p);
-                p.setColor(ui.accentText);
-                float w = Math.min(ui.dp(104), x - r - ui.dp(28));
-                Shapes.wave(c, x - r - ui.dp(18) - w, y, w, ui.dp(44), 11, smooth, phase, p);
-                Shapes.wave(c, x + r + ui.dp(18), y, w, ui.dp(44), 11, smooth, phase + 1, p);
-            }
-            p.setShader(new LinearGradient(x, y - r, x, y + r, ui.dark ? 0xFF7463FF : 0xFF6A56FF, ui.accent, Shader.TileMode.CLAMP));
-            c.drawCircle(x, y, r, p);
-            p.setShader(null);
-            p.setColor(Color.WHITE);
-            if (on) Shapes.stop(c, x, y, r * 0.62f, p);
-            else if (state == Dictation.State.FINISHING) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(ui.dp(3));
-                float q = r * 0.42f;
-                c.drawArc(x - q, y - q, x + q, y + q, (float) (phase * 360 % 360), 270, false, p);
-                p.setStyle(Paint.Style.FILL);
-            }
-            else Shapes.mic(c, x, y, r * 0.98f, p);
-            if (state != Dictation.State.IDLE) postInvalidateOnAnimation();
-        }
     }
 }

@@ -19,7 +19,11 @@ final class Settings {
     static boolean commands() { return p.getBoolean("commands", true); }
     static boolean latinDigits() { return p.getBoolean("latinDigits", false); }
     static boolean bubble() { return p.getBoolean("bubble", true); }
-    static boolean autoStart() { return p.getBoolean("autoStart", true); }
+    static boolean autoStart() { return p.getBoolean("listenOnOpen", false); }
+    static boolean swipe() { return p.getBoolean("swipe", true); }
+    static boolean suggest() { return p.getBoolean("suggest", true); }
+    static boolean persian() { return p.getBoolean("persian", true); }
+    static String emoji() { return p.getString("emoji", ""); }
     static boolean keepHistory() { return p.getBoolean("history", true); }
     /** ثانیه‌ی سکوت که بعد از آن شنیدن خودش تمام می‌شود. */
     static int autoStop() { return p.getInt("autoStop", 30); }

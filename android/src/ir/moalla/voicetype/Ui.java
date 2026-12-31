@@ -15,7 +15,7 @@ import android.widget.TextView;
 /** رنگ‌ها (از لوگوی آکادمی معلی، همان رنگ‌های نسخه‌ی ویندوز)، قلم و شکل‌ها. */
 final class Ui {
     final boolean dark;
-    final int bg, card, line, text, dim, faint, key, accent, accentText, accentSoft, red;
+    final int bg, card, line, text, dim, faint, key, board, special, accent, accentText, accentSoft, red;
     private final Context c;
     private static Typeface regular, medium, bold;
 
@@ -29,6 +29,9 @@ final class Ui {
         dim = col("#B4B8C0", "#5B626E");
         faint = col("#868A94", "#747A85");
         key = col("#34363C", "#FFFFFF");
+        // کیبورد: مثل جیبورد، کلید سفید روی زمینه‌ی کم‌رنگ و کلیدهای کناری رنگی، این‌جا با بنفشِ لوگو
+        board = col("#1B1B1F", "#ECEDF6");
+        special = col("#46464F", "#DADCF4");
         accent = col("#5B47F7", "#4F39F6");
         accentText = col("#ACA2FF", "#4531DE");
         accentSoft = col("#2C2A4D", "#ECEAFF");

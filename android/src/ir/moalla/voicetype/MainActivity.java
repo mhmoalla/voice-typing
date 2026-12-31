@@ -11,6 +11,9 @@ import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings.Secure;
 import android.text.Editable;
 import android.text.InputType;
@@ -33,8 +36,12 @@ import java.util.List;
 /** صفحه‌ی برنامه: راه‌اندازی، جای امتحان، تنظیمات، راهنما و متن‌های قبلی. */
 public final class MainActivity extends Activity {
     private Ui ui;
-    private LinearLayout page, setup, history;
-    private boolean asked;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable watch = this::watch, next = this::go;
+    private LinearLayout page, setup, extra, history;
+    private boolean asked, running;
+    private int started;
+    private long until;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -52,7 +59,8 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); refresh(); }
     // برگشتن از پنجره‌ی انتخاب کیبورد، صفحه را از نو باز نمی‌کند و فقط فوکوس برمی‌گردد
     @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on) refresh(); }
-    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { refresh(); }
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { running = false; refresh(); }
+    @Override protected void onDestroy() { main.removeCallbacksAndMessages(null); super.onDestroy(); }
 
     // ---------- وضعیت ----------
 
@@ -86,35 +94,90 @@ public final class MainActivity extends Activity {
         catch (ActivityNotFoundException e) { Toast.makeText(this, "این صفحه در گوشی شما پیدا نشد؛ از تنظیمات گوشی بازش کنید.", Toast.LENGTH_LONG).show(); }
     }
 
+    /** کیبوردی که همین حالا همه‌جا بالا می‌آید. */
+    private boolean chosen() {
+        String s = Secure.getString(getContentResolver(), Secure.DEFAULT_INPUT_METHOD);
+        ComponentName c = s == null ? null : ComponentName.unflattenFromString(s);
+        return c != null && c.getPackageName().equals(getPackageName());
+    }
+
+    /** ۱: روشن کردن کیبورد، ۲: انتخابش، ۳: میکروفون، ۴: آماده. */
+    private int stage() { return !keyboardOn() ? 1 : !chosen() ? 2 : !Dictation.allowed(this) ? 3 : 4; }
+
+    /** دکمه‌ی راه‌اندازی یک بار زده می‌شود؛ بقیه‌ی مرحله‌ها خودشان پشت سر هم باز می‌شوند. */
+    private void go() {
+        int s = stage();
+        running = s < 4;
+        started = s;
+        if (s == 1) {
+            open(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS));
+            Toast.makeText(this, "کلیدِ «کیبورد صوتی معلی» را روشن کنید", Toast.LENGTH_LONG).show();
+            until = SystemClock.elapsedRealtime() + 3 * 60 * 1000;
+            main.removeCallbacks(watch);
+            main.postDelayed(watch, 400);
+        }
+        else if (s == 2) keyboards().showInputMethodPicker();
+        else if (s == 3) askMic();
+    }
+
+    /** تا کلید روشن شد، کاربر خودش به برنامه برمی‌گردد و لازم نیست راه برگشت را پیدا کند. */
+    private void watch() {
+        if (keyboardOn()) startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        else if (SystemClock.elapsedRealtime() < until) main.postDelayed(watch, 300);
+    }
+
     private void refresh() {
+        int s = stage();
+        if (running && hasWindowFocus() && s > started) { main.removeCallbacks(next); main.postDelayed(next, 350); }
         setup.removeAllViews();
-        boolean mic = Dictation.allowed(this), bubble = bubbleOn(), keyboard = keyboardOn();
-        if (mic && (bubble || keyboard)) {
-            TextView t = ui.label(bubble ? "آماده است. در هر برنامه‌ای کیبورد را باز کنید؛ میکروفون کنار کادر می‌آید." : "آماده است. موقع تایپ، «کیبورد صوتی معلی» را انتخاب کنید.", 15, ui.accentText, 1);
-            t.setBackground(ui.round(ui.accentSoft, 14, 0));
-            t.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
-            setup.addView(t, gap(0));
-        }
-        setup.addView(step("۱", "اجازه‌ی میکروفون", "تا برنامه صدای شما را بشنود. صدا از گوشی بیرون نمی‌رود.", mic, mic ? null : "اجازه می‌دهم", v -> askMic()), gap(10));
-
-        LinearLayout b = step("۲", "میکروفون شناور (پیشنهادی)",
-            "کیبورد همیشگی‌تان عوض نمی‌شود؛ هر جا کیبورد باز شود یک میکروفون کوچک کنار کادر می‌آید. در صفحه‌ی دسترس‌پذیری، «میکروفون شناور تایپ صوتی» را پیدا و روشن کنید. با این دسترسی فقط جای کادر تایپ و متن همان کادر خوانده می‌شود.",
-            bubble, bubble ? null : "روشن کردن", v -> open(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        if (!bubble && Build.VERSION.SDK_INT >= 33) {
-            TextView t = ui.label("اگر گوشی گفت «تنظیم محدودشده»: یک بار همان کلید را بزنید، بعد این‌جا را لمس کنید، سه‌نقطه‌ی بالای صفحه را بزنید و «اجازه به تنظیمات محدودشده» را انتخاب کنید؛ سپس دوباره روشن کنید.", 13, ui.accentText, 0);
+        boolean ready = s == 4 || Dictation.allowed(this) && bubbleOn();
+        LinearLayout c = card();
+        if (ready) {
+            c.setBackground(ui.round(ui.accentSoft, 16, 0));
+            c.addView(ui.label("آماده است", 18, ui.accentText, 2));
+            c.addView(ui.label(s == 4 ? "هر جا بخواهید چیزی بنویسید، همین کیبورد بالا می‌آید. روی دکمه‌ی بنفشِ میکروفون بزنید و حرف بزنید؛ یا انگشتتان را روی حرف‌ها بکشید." : "هر جا کیبورد باز شود، میکروفون کنار کادر می‌آید.", 15, ui.text, 0));
+            if (s == 4) c.addView(link("برگشتن به کیبورد قبلی", v -> keyboards().showInputMethodPicker()));
+        } else {
+            c.addView(ui.label("راه‌اندازی؛ فقط یک بار", 18, ui.text, 2));
+            String[] names = { "روشن کردن کیبورد", "انتخاب کیبورد", "اجازه‌ی میکروفون" };
+            for (int i = 0; i < 3; i++) c.addView(line(i + 1, names[i], i + 1 < s, i + 1 == s));
+            String[] about = {
+                "دکمه را بزنید. در صفحه‌ای که باز می‌شود کلیدِ «کیبورد صوتی معلی» را روشن کنید. گوشی برای هر کیبوردی یک هشدار نشان می‌دهد؛ تأییدش کنید. این برنامه اینترنت ندارد و چیزی را جایی نمی‌فرستد.",
+                "در پنجره‌ای که باز می‌شود «کیبورد صوتی معلی» را انتخاب کنید.",
+                "تا برنامه صدای شما را بشنود. صدا از گوشی بیرون نمی‌رود." };
+            TextView t = ui.label(about[s - 1], 14, ui.dim, 0);
             t.setPadding(0, ui.dp(10), 0, 0);
-            t.setOnClickListener(v -> openInfo());
-            b.addView(t);
+            c.addView(t);
+            TextView b = ui.label(s == 1 ? "شروع" : "ادامه", 17, 0xFFFFFFFF, 2);
+            b.setGravity(Gravity.CENTER);
+            b.setBackground(ui.press(ui.accent, 14, 0));
+            b.setOnClickListener(v -> go());
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, ui.dp(54));
+            p.topMargin = ui.dp(14);
+            c.addView(b, p);
         }
-        setup.addView(b, gap(10));
-
-        LinearLayout k = step("۳", "کیبورد صوتی (راه دوم)", "یک کیبورد با میکروفون بزرگ که از دکمه‌ی تعویض کیبورد انتخاب می‌شود. اگر میکروفون شناور را روشن کرده‌اید، به این نیازی نیست.",
-            keyboard, keyboard ? "انتخاب کیبورد" : "روشن کردن",
-            v -> { if (keyboardOn()) keyboards().showInputMethodPicker(); else open(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)); });
-        setup.addView(k, gap(10));
+        setup.addView(c);
+        showBubble();
         showHistory();
     }
 
+    /** راه دوم، برای کسی که نمی‌خواهد کیبوردش عوض شود. */
+    private void showBubble() {
+        extra.removeAllViews();
+        boolean on = bubbleOn();
+        extra.addView(ui.label("کیبورد خودتان می‌ماند و هر جا باز شود، یک میکروفون کوچک کنار کادر می‌آید. این راه یک دسترسی از بخش «دسترس‌پذیری» گوشی می‌خواهد که در هر گوشی جای دیگری است؛ اگر کیبورد بالا را روشن کرده‌اید، به آن نیازی ندارید.", 14, ui.dim, 0));
+        if (on) { toggle(extra, "میکروفون شناور نشان داده شود", "bubble", Settings.bubble()); return; }
+        extra.addView(link("باز کردن صفحه‌ی دسترس‌پذیری", v -> open(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+        extra.addView(ui.label("معمولاً داخل «برنامه‌های دانلودشده» یا «سرویس‌های نصب‌شده»، با نام «میکروفون شناور تایپ صوتی».", 13, ui.faint, 0));
+        if (Build.VERSION.SDK_INT >= 33) extra.addView(link("گوشی گفت «تنظیم محدودشده»؟ این‌جا را بزنید، بعد سه‌نقطه‌ی بالا و «اجازه به تنظیمات محدودشده»", v -> openInfo()));
+    }
+
+    private TextView link(String s, View.OnClickListener go) {
+        TextView t = ui.label(s, 14, ui.accentText, 1);
+        t.setPadding(0, ui.dp(12), 0, ui.dp(8));
+        t.setOnClickListener(go);
+        return t;
+    }
     // ---------- ساختن صفحه ----------
 
     private void build() {
@@ -152,6 +215,14 @@ public final class MainActivity extends Activity {
         EditText tryIt = input("این‌جا را لمس کنید و بعد میکروفون را بزنید…", 4);
         page.addView(tryIt, gap(8));
 
+        title("کیبورد");
+        LinearLayout board = card();
+        help(board, "نوشتن با کشیدن انگشت", "انگشتتان را بی‌آن‌که بردارید از حرف اول تا آخرِ کلمه بکشید. اگر کلمه‌ی دیگری آمد، از بالای کیبورد درستش را بزنید.");
+        help(board, "نگه داشتن کلید", "«آ» روی ا، «ئ» روی ی، «ؤ» روی و، و عددها روی ردیف بالا.");
+        help(board, "کره‌ی کنار فاصله", "فارسی و انگلیسی را عوض می‌کند. اگر نگهش دارید، کیبوردهای دیگرِ گوشی را نشان می‌دهد.");
+        help(board, "کشیدن روی کلید فاصله", "مکان‌نما را بین حرف‌ها جابه‌جا می‌کند.");
+        page.addView(board, gap(8));
+
         title("وقتی حرف می‌زنید");
         LinearLayout help = card();
         help(help, "نقطه و ویرگول", "خودش می‌گذارد؛ لازم نیست بگویید.");
@@ -160,14 +231,14 @@ public final class MainActivity extends Activity {
         help(help, "«خط جدید» و «پاراگراف جدید»", "به خط بعد می‌رود.");
         help(help, "«پاکش کن»", "آخرین جمله را برمی‌دارد.");
         help(help, "«توقف تایپ»", "شنیدن را تمام می‌کند و چیزی نمی‌فرستد.");
-        help(help, "جابه‌جا کردن میکروفون", "با انگشت بکشید؛ جایش به یاد می‌ماند.");
         page.addView(help, gap(8));
 
         title("تنظیمات");
         LinearLayout set = card();
-        toggle(set, "میکروفون شناور نشان داده شود", "bubble", Settings.bubble());
+        toggle(set, "نوشتن با کشیدن انگشت (سوایپ)", "swipe", Settings.swipe());
+        toggle(set, "پیشنهاد کلمه بالای کیبورد", "suggest", Settings.suggest());
         toggle(set, "دستورهای صوتی مثل «تمام» و «خط جدید»", "commands", Settings.commands());
-        toggle(set, "با باز شدن کیبورد صوتی، شنیدن خودش شروع شود", "autoStart", Settings.autoStart());
+        toggle(set, "تا کیبورد باز شد، شنیدن خودش شروع شود", "listenOnOpen", Settings.autoStart());
         toggle(set, "عددها انگلیسی نوشته شوند (123)", "latinDigits", Settings.latinDigits());
         toggle(set, "متن‌ها در تاریخچه‌ی همین گوشی بمانند", "history", Settings.keepHistory());
         TextView stop = ui.label("", 15, ui.text, 0);
@@ -195,6 +266,10 @@ public final class MainActivity extends Activity {
         });
         set.addView(words);
         page.addView(set, gap(8));
+
+        title("راه دوم: میکروفون شناور");
+        extra = card();
+        page.addView(extra, gap(8));
 
         title("متن‌های قبلی");
         history = column();
@@ -272,9 +347,10 @@ public final class MainActivity extends Activity {
 
     private void title(String s) { page.addView(ui.label(s, 17, ui.text, 2), gap(26)); }
 
-    private LinearLayout step(String number, String title, String about, boolean done, String action, View.OnClickListener go) {
-        LinearLayout c = card(), head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
+    private View line(int number, String title, boolean done, boolean now) {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setPadding(0, ui.dp(12), 0, 0);
         View mark;
         if (done) {
             ImageView i = new ImageView(this);
@@ -285,31 +361,17 @@ public final class MainActivity extends Activity {
             i.setContentDescription("انجام شده");
             mark = i;
         } else {
-            TextView t = ui.label(number, 14, ui.accentText, 2);
+            TextView t = ui.label(TextFix.persianDigits(String.valueOf(number)), 14, now ? ui.accentText : ui.faint, 2);
             t.setGravity(Gravity.CENTER);
-            t.setBackground(ui.round(ui.accentSoft, 14, 0));
+            t.setBackground(ui.round(now ? ui.accentSoft : ui.bg, 14, 0));
             mark = t;
         }
-        head.addView(mark, new LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)));
-        TextView t = ui.label(title, 16, ui.text, 2);
+        l.addView(mark, new LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)));
+        TextView t = ui.label(title, 16, now ? ui.text : ui.dim, now ? 2 : 1);
         t.setPadding(ui.dp(12), 0, ui.dp(12), 0);
-        head.addView(t);
-        c.addView(head);
-        TextView a = ui.label(about, 14, ui.dim, 0);
-        a.setPadding(0, ui.dp(8), 0, 0);
-        c.addView(a);
-        if (action != null) {
-            TextView b = ui.label(action, 15, done ? ui.accentText : 0xFFFFFFFF, 2);
-            b.setGravity(Gravity.CENTER);
-            b.setBackground(ui.press(done ? ui.accentSoft : ui.accent, 12, 0));
-            b.setOnClickListener(go);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, ui.dp(48));
-            p.topMargin = ui.dp(12);
-            c.addView(b, p);
-        }
-        return c;
+        l.addView(t);
+        return l;
     }
-
     private void help(LinearLayout to, String say, String does) {
         TextView a = ui.label(say, 15, ui.text, 1), b = ui.label(does, 14, ui.dim, 0);
         a.setPadding(0, ui.dp(to.getChildCount() == 0 ? 0 : 12), 0, 0);
