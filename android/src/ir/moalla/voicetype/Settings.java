@@ -1,0 +1,67 @@
+package ir.moalla.voicetype;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** تنظیمات و تاریخچه؛ فقط روی همین گوشی می‌ماند. */
+final class Settings {
+    static final class Item { long time; String text; }
+    private static final int MAX_HISTORY = 50;
+    private static SharedPreferences p;
+
+    static void open(Context c) { if (p == null) p = c.getApplicationContext().getSharedPreferences("settings", Context.MODE_PRIVATE); }
+
+    static boolean commands() { return p.getBoolean("commands", true); }
+    static boolean latinDigits() { return p.getBoolean("latinDigits", false); }
+    static boolean bubble() { return p.getBoolean("bubble", true); }
+    static boolean autoStart() { return p.getBoolean("autoStart", true); }
+    static boolean keepHistory() { return p.getBoolean("history", true); }
+    /** ثانیه‌ی سکوت که بعد از آن شنیدن خودش تمام می‌شود. */
+    static int autoStop() { return p.getInt("autoStop", 30); }
+    static String words() { return p.getString("words", ""); }
+    /** موتور یک بار از صحبت عقب مانده؛ از آن به بعد سبک‌تر کار می‌کند. */
+    static boolean lowCpu() { return p.getBoolean("lowCpu", false); }
+    static int bubbleX() { return p.getInt("bubbleX", 0); }
+    static int bubbleY() { return p.getInt("bubbleY", 0); }
+
+    static void set(String key, boolean v) { p.edit().putBoolean(key, v).apply(); }
+    static void set(String key, int v) { p.edit().putInt(key, v).apply(); }
+    static void set(String key, String v) { p.edit().putString(key, v).apply(); }
+    static void bubbleAt(int x, int y) { p.edit().putInt("bubbleX", x).putInt("bubbleY", y).apply(); }
+
+    static List<Item> history() {
+        List<Item> l = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(p.getString("texts", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                Item it = new Item();
+                it.time = a.getJSONObject(i).getLong("t");
+                it.text = a.getJSONObject(i).getString("s");
+                l.add(it);
+            }
+        } catch (JSONException e) { clearHistory(); }
+        return l;
+    }
+
+    static void remember(String text) {
+        if (!keepHistory()) return;
+        try {
+            JSONArray a = new JSONArray();
+            a.put(new JSONObject().put("t", System.currentTimeMillis()).put("s", text));
+            for (Item it : history()) {
+                if (a.length() >= MAX_HISTORY) break;
+                a.put(new JSONObject().put("t", it.time).put("s", it.text));
+            }
+            p.edit().putString("texts", a.toString()).apply();
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    static void clearHistory() { p.edit().remove("texts").apply(); }
+
+    private Settings() { }
+}
