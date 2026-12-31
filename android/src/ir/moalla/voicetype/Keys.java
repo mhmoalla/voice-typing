@@ -154,14 +154,14 @@ final class Keys extends View {
                 if (shift == 2) { p.setColor(ui.accentText); c.drawRect(x - ui.dp(6), y + ui.dp(11), x + ui.dp(6), y + ui.dp(13), p); }
             }
             else {
-                boolean letter = k.code == Board.TEXT;
-                label(c, letter ? shown(k.label) : k.label, x, y, ui.dp(letter ? 22 : k.code == Board.HALF_SPACE ? 10 : k.code == Board.SPACE ? 13 : 15), k.code == Board.SPACE ? ui.faint : ui.text);
-                if (letter && k.more.length > 0 && hinted(k)) label(c, k.more[0], r.right - ui.dp(7), r.top + ui.dp(8), ui.dp(10), ui.faint);
+                boolean letter = k.code == Board.TEXT, hint = letter && k.more.length > 0 && hinted(k);
+                label(c, letter ? shown(k.label) : k.label, hint ? x - ui.dp(1) : x, hint ? y + ui.dp(3) : y, ui.dp(letter ? 21 : k.code == Board.HALF_SPACE ? 10 : k.code == Board.SPACE ? 13 : 15), k.code == Board.SPACE ? ui.faint : ui.text);
+                if (hint) label(c, k.more[0], r.right - ui.dp(6), r.top + ui.dp(7), ui.dp(9), ui.faint);
             }
         }
     }
 
-    private static boolean hinted(Board.Key k) { return Character.isLetterOrDigit(k.more[0].charAt(0)) || k.more[0].equals("؟") || k.more[0].equals("?"); }
+    private static boolean hinted(Board.Key k) { return Character.isDigit(k.more[0].charAt(0)) || "آئؤ؟?".contains(k.more[0]); }
 
     private void icon(Canvas c, Drawable d, float x, float y, int color) {
         int h = ui.dp(11);

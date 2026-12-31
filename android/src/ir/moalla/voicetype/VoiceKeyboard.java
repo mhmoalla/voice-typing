@@ -102,6 +102,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
             else if (!secret && Dictation.allowed(this)) dictation.preload();
         }
         ideas(new ArrayList<>());
+        where();
         read();
         capital();
         thinkSoon();

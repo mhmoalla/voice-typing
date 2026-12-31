@@ -334,6 +334,8 @@ def keyboard_part():
             shot(f'keyboard-5-swipe-{len(path)}')
             ok(f'swipe {word}', word in (last(r'SWIPE (.*)') or ''), last(r'SWIPE (.*)'))
         ok('space between swiped words', text().count(' ') == 2, f'[{text()}]')
+    else:
+        drag(k, 'را')
     tap('%d %d' % k['.'])
     time.sleep(1)
     ok('mark sticks to the word', text().endswith('.') and not text().endswith(' .'), f'[{text()}]')
@@ -367,8 +369,9 @@ def keyboard_part():
     # ۵. «تمام» از راه کیبورد
     speech('send')
     host('chat')
-    time.sleep(2)
-    tap(last(r'MICBAR (\d+ \d+)'))
+    m = wait(r'MICBAR (\d+ \d+)', 15)
+    time.sleep(1.5)
+    tap(last(r'MICBAR (\d+ \d+)') or m)
     s = wait(r'SENT \[(.*)\]', 120 if SLOW else 30)
     ok('"tamam" sends (keyboard)', bool(s) and 'تمام' not in s and len(s) > 10, str(s))
 
