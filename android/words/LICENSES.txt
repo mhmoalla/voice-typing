@@ -1,11 +1,11 @@
-fa.txt, en.txt
-Word lists of the keyboard, made by android/words/make.py from:
+fa.txt, en.txt, fa.lm, en.lm
+Word lists and word-order statistics of the keyboard, made by android/words/learn.sh. They hold counts only, no text of the sources.
 
-1) FrequencyWords by Hermit Dave - https://github.com/hermitdave/FrequencyWords
-   Content licensed under CC BY-SA 4.0 - https://creativecommons.org/licenses/by-sa/4.0/
-   Based on OpenSubtitles 2018 - http://www.opensubtitles.org/ , http://opus.nlpl.eu/
-   Changes: spelling normalised, half-spaces added, words merged and removed, counts converted to weights.
-   fa.txt and en.txt are therefore shared under CC BY-SA 4.0 too.
+1) OpenSubtitles 2018 from OPUS - http://www.opensubtitles.org/ , https://opus.nlpl.eu/OpenSubtitles
+   P. Lison and J. Tiedemann, 2016, OpenSubtitles2016: Extracting Large Parallel Corpora from Movie and TV Subtitles (LREC 2016)
 
-2) Hazm by Roshan Research - https://github.com/roshan-research/hazm
+2) NLLB v1 from OPUS (Persian only) - https://opus.nlpl.eu/NLLB
+   Open Data Commons Attribution License (ODC-BY) - https://opendatacommons.org/licenses/by/1-0/
+
+3) Hazm by Roshan Research (Persian spelling) - https://github.com/roshan-research/hazm
    MIT License - Copyright (c) Roshan Research

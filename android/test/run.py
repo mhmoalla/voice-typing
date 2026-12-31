@@ -340,6 +340,23 @@ def keyboard_part():
     time.sleep(1)
     ok('mark sticks to the word', text().endswith('.') and not text().endswith(' .'), f'[{text()}]')
 
+    # ۳ب. فهم جمله: کلمه‌ی بعد، اصلاح غلط و برگرداندنش
+    host('chat')
+    k = keys()
+    types(k, 'صبح')
+    tap('%d %d' % k['#8'])
+    time.sleep(1.5)
+    ideas = last(r'IDEAS \[(.*)\]') or ''
+    shot('keyboard-5-next-word')
+    ok('next word is guessed', 'بخیر' in ideas, ideas)
+    types(k, 'ممنن')
+    tap('%d %d' % k['#8'])
+    time.sleep(1)
+    ok('typo is fixed', text() == 'صبح ممنون ', f'[{text()}] {last(r"FIX (.*)")}')
+    tap('%d %d' % k['#2'])
+    time.sleep(1)
+    ok('erase brings the own word back', text() == 'صبح ممنن ', f'[{text()}]')
+
     # ۴. صفحه‌های دیگر کیبورد
     host('chat')
     k = keys()

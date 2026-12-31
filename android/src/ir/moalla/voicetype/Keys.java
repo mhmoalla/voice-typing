@@ -25,12 +25,14 @@ final class Keys extends View {
         boolean hold(int code);
         /** انگشت روی حرف‌ها کشیده شد (سوایپ). */
         void swipe(float[] x, float[] y, int n);
+        /** انگشت هنوز در راه است؛ کلمه‌ی تا این‌جا نشان داده می‌شود. */
+        void swiping(float[] x, float[] y, int n);
         /** مکان‌نما با کشیدن انگشت روی کلید فاصله جابه‌جا می‌شود. */
         void move(boolean right);
     }
 
     /** انگشتی که روی کلیدی است. */
-    private static final class Finger { Board.Key key; float x, y, from; boolean open, moved, done, swipe; int choice, n; float[] px = new float[64], py = new float[64]; }
+    private static final class Finger { Board.Key key; float x, y, from; boolean open, moved, done, swipe; int choice, n; long told; float[] px = new float[64], py = new float[64]; }
 
     private static final int LONG_MS = 330;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -260,7 +262,11 @@ final class Keys extends View {
         }
         if (f.done || f.key.code != Board.TEXT) return;
         point(f, x, y);
-        if (f.swipe) return;
+        if (f.swipe) {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - f.told > 90) { f.told = now; host.swiping(java.util.Arrays.copyOf(f.px, f.n), java.util.Arrays.copyOf(f.py, f.n), f.n); }
+            return;
+        }
         if (swiping && Character.isLetter(f.key.text.charAt(0)) && Math.hypot(x - f.px[0], y - f.py[0]) > (f.key.right - f.key.left) * 0.85f) { f.swipe = true; return; }
         // انگشتی که کمی لغزیده همان حرف را می‌نویسد
         float slack = ui.dp(12);

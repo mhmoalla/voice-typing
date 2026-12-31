@@ -237,6 +237,8 @@ public final class MainActivity extends Activity {
         LinearLayout set = card();
         toggle(set, "نوشتن با کشیدن انگشت (سوایپ)", "swipe", Settings.swipe());
         toggle(set, "پیشنهاد کلمه بالای کیبورد", "suggest", Settings.suggest());
+        toggle(set, "غلط تایپی خودش درست شود (با یک بار پاک کردن برمی‌گردد)", "fix", Settings.fix());
+        toggle(set, "کلمه‌های شما را یاد بگیرد؛ فقط در همین گوشی. با خاموش کردن، همه فراموش می‌شود", "learn", Settings.learn());
         toggle(set, "دستورهای صوتی مثل «تمام» و «خط جدید»", "commands", Settings.commands());
         toggle(set, "تا کیبورد باز شد، شنیدن خودش شروع شود", "listenOnOpen", Settings.autoStart());
         toggle(set, "عددها انگلیسی نوشته شوند (123)", "latinDigits", Settings.latinDigits());
@@ -390,7 +392,7 @@ public final class MainActivity extends Activity {
         int[][] states = { { android.R.attr.state_checked }, { } };
         s.setThumbTintList(new ColorStateList(states, new int[] { ui.accent, ui.faint }));
         s.setTrackTintList(new ColorStateList(states, new int[] { (ui.accent & 0xFFFFFF) | 0x66000000, (ui.faint & 0xFFFFFF) | 0x44000000 }));
-        s.setOnCheckedChangeListener((v, x) -> Settings.set(key, x));
+        s.setOnCheckedChangeListener((v, x) -> { Settings.set(key, x); if (key.equals("learn") && !x) VoiceKeyboard.forgetWords(this); });
         to.addView(s);
     }
 

@@ -1,5 +1,6 @@
 package ir.moalla.voicetype;
 
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -25,6 +26,9 @@ import android.widget.GridView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,7 +42,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
     /** واژه‌نامه‌ها یک بار و بیرون از نخ اصلی خوانده می‌شوند. */
     private static final ExecutorService READER = Executors.newSingleThreadExecutor();
     private static final Words[] WORDS = new Words[2];
-    private static final int WORD_MAX = 48;
+    private static final int WORD_MAX = 48, LOOK_BACK = 120;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Dictation dictation;
@@ -56,7 +60,12 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
     private String swiped = "";
     /** فاصله‌ی آخر را خود کیبورد گذاشته است؛ علامت بعدی جای آن می‌نشیند. */
     private boolean softSpace;
-    private int asked;
+    /** آخرین چیز را کاربر با کلیدها نوشته، نه با صدا؛ فقط آن وقت کلمه‌ی بعدی حدس زده می‌شود. */
+    private boolean byHand;
+    /** نوشته‌ی کاربر پیش از اصلاح خودکار و شکلِ درست‌شده‌اش؛ پاک‌کردنِ بلافاصله آن را برمی‌گرداند. */
+    private String wrong = "", right = "";
+    private boolean learns;
+    private volatile int asked;
     private List<String> shown = new ArrayList<>();
     private final Runnable forget = () -> { said = null; changed(); }, think = this::think;
 
@@ -87,6 +96,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
             || (kind == InputType.TYPE_CLASS_NUMBER && form == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         boolean latin = secret || (text && (form == InputType.TYPE_TEXT_VARIATION_URI || form == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || form == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS));
         helped = text && !latin && (info.inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0;
+        learns = helped && Settings.learn() && (Build.VERSION.SDK_INT < 26 || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0);
         int a = info.imeOptions & EditorInfo.IME_MASK_ACTION;
         boolean line = (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
         keys.enterIcon(line ? R.drawable.ic_enter : a == EditorInfo.IME_ACTION_SEND ? R.drawable.ic_send : a == EditorInfo.IME_ACTION_SEARCH ? R.drawable.ic_search : R.drawable.ic_enter);
@@ -94,7 +104,8 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
             // نشانی سایت و ایمیل و رمز انگلیسی است؛ زبانی که کاربر برای بقیه‌ی جاها انتخاب کرده عوض نمی‌شود
             persian = !latin && Settings.persian();
             swiped = "";
-            softSpace = false;
+            softSpace = byHand = false;
+            wrong = right = "";
             closeEmoji();
             show(kind == InputType.TYPE_CLASS_PHONE ? Page.PHONE : kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_DATETIME ? Page.NUMBERS : Page.LETTERS);
             if (secret && dictation.mine(this)) dictation.stop();
@@ -118,6 +129,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
     @Override public void onFinishInputView(boolean finishing) {
         super.onFinishInputView(finishing);
         if (dictation.mine(this)) dictation.stop();
+        save(this);
     }
 
     @Override public void onDestroy() {
@@ -178,7 +190,8 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
             if (secret) return;
             Ui.tap(v);
             swiped = "";
-            softSpace = false;
+            softSpace = byHand = false;
+            wrong = right = "";
             if (Dictation.allowed(this)) { said = null; dictation.toggle(this); } else openApp(true);
         });
         LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(0, ui.dp(wide ? 36 : 46), 1);
@@ -258,14 +271,84 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         READER.execute(() -> {
             synchronized (WORDS) { if (WORDS[fa ? 0 : 1] != null) return; }
             try {
-                Words w = new Words(getAssets().open("words/" + (fa ? "fa" : "en") + ".txt"), fa, own);
+                String lang = fa ? "fa" : "en";
+                Words w = new Words(getAssets().open("words/" + lang + ".txt"), getAssets().open("words/" + lang + ".lm"), fa, own);
+                File f = learned(this, fa);
+                if (f.exists()) w.load(all(f));
                 synchronized (WORDS) { WORDS[fa ? 0 : 1] = w; }
-                if (Flavor.TEST) Log.i("VoiceType", "WORDS " + (fa ? "fa " : "en ") + w.size());
+                if (Flavor.TEST) Log.i("VoiceType", "WORDS " + lang + " " + w.size());
                 main.post(this::thinkSoon);
             } catch (IOException e) { throw new IllegalStateException(e); }
         });
     }
 
+    private static File learned(Context c, boolean fa) { return new File(c.getFilesDir(), fa ? "learned-fa.txt" : "learned-en.txt"); }
+
+    private static String all(File f) throws IOException {
+        byte[] b = new byte[(int) f.length()];
+        try (java.io.DataInputStream d = new java.io.DataInputStream(new FileInputStream(f))) { d.readFully(b); }
+        return new String(b, "UTF-8");
+    }
+
+    /** یادگرفته‌ها در حافظه‌ی خصوصی برنامه نگه داشته می‌شوند. */
+    private static void save(Context c) {
+        Context app = c.getApplicationContext();
+        READER.execute(() -> {
+            for (int i = 0; i < 2; i++) {
+                Words w;
+                synchronized (WORDS) { w = WORDS[i]; }
+                String s = w == null ? null : w.save();
+                if (s == null) continue;
+                File f = learned(app, i == 0), part = new File(f.getPath() + ".new");
+                try (FileOutputStream o = new FileOutputStream(part)) { o.write(s.getBytes("UTF-8")); }
+                catch (IOException e) { Log.w("VoiceType", "learned words not saved", e); continue; }
+                if (!part.renameTo(f)) Log.w("VoiceType", "learned words not saved");
+            }
+        });
+    }
+
+    static void forgetWords(Context c) {
+        Context app = c.getApplicationContext();
+        READER.execute(() -> {
+            synchronized (WORDS) { WORDS[0] = WORDS[1] = null; }
+            for (int i = 0; i < 2; i++) { File f = learned(app, i == 0); if (f.exists() && !f.delete()) Log.w("VoiceType", "learned words not deleted"); }
+        });
+    }
+
+    /** متنِ پیش از کلمه‌ای که مکان‌نما ته آن است (n حرفِ آخر کنار گذاشته می‌شود). */
+    private static CharSequence textBefore(InputConnection ic, int n) {
+        CharSequence s = ic.getTextBeforeCursor(LOOK_BACK, 0);
+        return s == null || s.length() < n ? "" : s.subSequence(0, s.length() - n);
+    }
+
+    /** کلمه‌ی پیش از مکان‌نما پذیرفته شد: یاد گرفته می‌شود. */
+    private void accept(InputConnection ic, boolean sure) {
+        Words d = words();
+        if (!learns || d == null) return;
+        String w = wordBefore(ic);
+        if (!w.isEmpty() && w.length() < WORD_MAX) { String b = textBefore(ic, w.length()).toString(); READER.execute(() -> d.learn(b, w, sure)); }
+    }
+
+    /** پیش از فاصله یا علامت: اگر کلمه‌ی تایپ‌شده غلط باشد درست می‌شود. */
+    private void correct(InputConnection ic, String end) {
+        wrong = right = "";
+        Words d = words();
+        String w = wordBefore(ic);
+        if (d == null || !helped || w.isEmpty() || w.length() >= WORD_MAX || !byHand || !TextUtils.isEmpty(ic.getSelectedText(0))) return;
+        if (swiped.isEmpty() && Settings.fix() && page == Page.LETTERS) {
+            String s = d.fix(w, d.context(textBefore(ic, w.length())));
+            if (s != null) {
+                if (Character.isUpperCase(w.charAt(0))) s = capital(s);
+                ic.deleteSurroundingText(w.length(), 0);
+                ic.commitText(s, 1);
+                wrong = w;
+                right = s + end;
+                if (Flavor.TEST) Log.i("VoiceType", "FIX " + w + " > " + s);
+                return; // شاید کاربر برش گرداند؛ چیزی یاد گرفته نمی‌شود
+            }
+        }
+        accept(ic, false);
+    }
     /** کلمه‌ای که مکان‌نما ته آن است. */
     private static String wordBefore(InputConnection ic) {
         CharSequence s = ic == null ? null : ic.getTextBeforeCursor(WORD_MAX, 0);
@@ -281,23 +364,31 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
     }
 
     private void think() {
-        if (!helped || dictation.mine(this)) { ideas(new ArrayList<>()); return; }
-        String w = wordBefore(getCurrentInputConnection());
+        InputConnection ic = getCurrentInputConnection();
+        if (!helped || ic == null || dictation.mine(this)) { ideas(new ArrayList<>()); return; }
+        String w = wordBefore(ic);
         if (!swiped.isEmpty() && w.equals(swiped)) return; // پیشنهادهای خود سوایپ می‌مانند
         swiped = "";
         Words d = words();
         int id = ++asked;
-        if (!Settings.suggest() || w.isEmpty() || d == null || w.length() >= WORD_MAX) { ideas(new ArrayList<>()); return; }
-        boolean big = !persian && Character.isUpperCase(w.charAt(0));
+        CharSequence before = textBefore(ic, w.length());
+        if (!Settings.suggest() || d == null || w.length() >= WORD_MAX || w.isEmpty() && (!byHand || before.length() == 0)) { ideas(new ArrayList<>()); return; }
+        boolean big = !persian && (w.isEmpty() ? keys.shift() == 1 : Character.isUpperCase(w.charAt(0))), fix = Settings.fix();
         READER.execute(() -> {
-            List<String> l = d.suggest(w, 3);
+            int[] c = d.context(before);
+            List<String> l = w.isEmpty() ? d.next(c[0], c[1], 3) : d.suggest(w, c, 3);
+            if (!w.isEmpty()) {
+                // آن‌چه با فاصله نوشته خواهد شد وسط است: درست‌شده‌ی غلط، یا خود نوشته
+                String f = fix ? d.fix(w, c) : null;
+                if (f != null) { l.remove(f); l.add(0, f); }
+            }
             for (int i = 0; i < l.size(); i++) if (big) l.set(i, capital(l.get(i)));
             // آن‌چه خود کاربر نوشته همیشه یکی از گزینه‌هاست
-            if (!l.contains(w)) { if (l.size() == 3) l.remove(2); l.add(Math.min(1, l.size()), w); }
+            if (!w.isEmpty() && !l.contains(w)) l.add(Math.min(1, l.size()), w);
+            while (l.size() > 3) l.remove(3);
             main.post(() -> { if (id == asked) ideas(l); });
         });
     }
-
     private static String capital(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1); }
 
     /** بهترین گزینه وسط است، مثل جیبورد. */
@@ -335,9 +426,27 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         ic.deleteSurroundingText(w.length(), 0);
         ic.commitText(swipe ? s : s + " ", 1);
         ic.endBatchEdit();
+        byHand = true;
+        wrong = right = "";
+        if (!swipe && learns && words() != null) { Words d = words(); String b = textBefore(ic, s.length() + 1).toString(); READER.execute(() -> d.learn(b, s, s.equals(w))); }
         if (swipe) { swiped = s; return; } // شاید باز هم گزینه‌ی دیگری را بخواهد
         softSpace = true;
-        ideas(new ArrayList<>());
+        thinkSoon();
+    }
+
+    @Override public void swiping(float[] x, float[] y, int n) {
+        Words d = words();
+        InputConnection ic = getCurrentInputConnection();
+        if (d == null || ic == null) return;
+        String letters = persian ? Words.PERSIAN : Words.ENGLISH;
+        float[][] c = keys.centers(letters);
+        int k = letters.length(), id = ++asked;
+        CharSequence before = textBefore(ic, 0);
+        READER.execute(() -> {
+            if (id != asked) return;
+            List<String> l = d.swipe(x, y, n, c[0], c[1], c[0][k], c[1][k], d.context(before), 3);
+            main.post(() -> { if (id == asked && !l.isEmpty()) ideas(l); });
+        });
     }
 
     @Override public void swipe(float[] x, float[] y, int n) {
@@ -348,17 +457,20 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         String letters = persian ? Words.PERSIAN : Words.ENGLISH;
         float[][] c = keys.centers(letters);
         int k = letters.length();
-        List<String> l = d.swipe(x, y, n, c[0], c[1], c[0][k], c[1][k], 3);
-        if (l.isEmpty()) { message("این شکل را نشناختم؛ دوباره بکشید."); return; }
+        List<String> l = d.swipe(x, y, n, c[0], c[1], c[0][k], c[1][k], d.context(textBefore(ic, 0)), 3);
+        asked++;
+        if (l.isEmpty()) { ideas(l); message("این شکل را نشناختم؛ دوباره بکشید."); return; }
         if (keys.shift() > 0) for (int i = 0; i < l.size(); i++) l.set(i, keys.shift() == 2 ? l.get(i).toUpperCase(java.util.Locale.ENGLISH) : capital(l.get(i)));
         if (dictation.mine(this)) dictation.touch();
         dictation.spoken();
+        if (byHand) correct(ic, "");
+        byHand = true;
         CharSequence b = ic.getTextBeforeCursor(1, 0);
         boolean gap = b != null && b.length() == 1 && (Character.isLetterOrDigit(b.charAt(0)) || ".،؛:؟!,;?)»…".indexOf(b.charAt(0)) >= 0);
         ic.commitText((gap ? " " : "") + l.get(0), 1);
         swiped = l.get(0);
         softSpace = false;
-        asked++;
+        wrong = right = "";
         if (Flavor.TEST) Log.i("VoiceType", "SWIPE " + l);
         if (keys.shift() == 1) keys.shift(0);
         ideas(l);
@@ -428,12 +540,15 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         if (dictation.mine(this)) dictation.touch();
         if (dictation.spoken() && mark && spaceBefore(ic)) dictation.mark(this, s);
         else {
+            boolean after = letter && !swiped.isEmpty() && wordBefore(ic).equals(swiped);
             ic.beginBatchEdit();
+            if (mark || after) correct(ic, s); else wrong = right = "";
             if (mark && softSpace && spaceBefore(ic)) ic.deleteSurroundingText(1, 0);
             // حرفی که بعد از یک کلمه‌ی سوایپ‌شده زده می‌شود، شروع کلمه‌ی بعدی است
-            ic.commitText(letter && !swiped.isEmpty() && wordBefore(ic).equals(swiped) ? " " + s : s, 1);
+            ic.commitText(after ? " " + s : s, 1);
             ic.endBatchEdit();
         }
+        byHand = true;
         swiped = "";
         softSpace = false;
         if (keys.shift() == 1) keys.shift(0);
@@ -470,6 +585,9 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         if (dictation.mine(this)) dictation.touch();
         boolean ours = dictation.spoken() || softSpace; // فاصله همین حالا هم گذاشته شده است
         String last = swiped;
+        if (code == Board.SPACE) correct(ic, " ");
+        else if (code == Board.ENTER) { if (byHand) accept(ic, false); } // پیامی که دارد می‌رود بی‌خبر عوض نمی‌شود
+        else if (code != Board.ERASE) wrong = right = "";
         swiped = "";
         softSpace = false;
         switch (code) {
@@ -479,6 +597,18 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
                 break;
             case Board.HALF_SPACE: ic.commitText("\u200c", 1); break;
             case Board.ERASE:
+                CharSequence end = right.isEmpty() ? null : ic.getTextBeforeCursor(right.length(), 0);
+                if (end != null && right.contentEquals(end)) { // اصلاح خودکار را نمی‌خواست
+                    ic.beginBatchEdit();
+                    ic.deleteSurroundingText(right.length(), 0);
+                    ic.commitText(wrong, 1);
+                    accept(ic, true);
+                    ic.commitText(right.substring(right.length() - 1), 1);
+                    ic.endBatchEdit();
+                    wrong = right = "";
+                    break;
+                }
+                wrong = right = "";
                 // کلمه‌ی سوایپ‌شده یک‌جا پاک می‌شود
                 if (!last.isEmpty() && wordBefore(ic).equals(last) && TextUtils.isEmpty(ic.getSelectedText(0))) ic.deleteSurroundingText(last.length(), 0);
                 else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);

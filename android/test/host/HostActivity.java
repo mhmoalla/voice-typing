@@ -62,6 +62,8 @@ public final class HostActivity extends Activity {
             sent.setText(e.getText());
             e.setText("");
         });
+        // تلگرام و واتساپ هم به فرمان ارسالِ کیبورد جواب می‌دهند، با این‌که دکمه‌اش را اعلام نمی‌کنند
+        e.setOnEditorActionListener((v, action, key) -> action == android.view.inputmethod.EditorInfo.IME_ACTION_SEND && s.performClick());
         row.addView(s);
         all.addView(row);
         h.post(new Runnable() {

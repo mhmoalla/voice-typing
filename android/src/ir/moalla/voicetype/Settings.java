@@ -22,6 +22,8 @@ final class Settings {
     static boolean autoStart() { return p.getBoolean("listenOnOpen", false); }
     static boolean swipe() { return p.getBoolean("swipe", true); }
     static boolean suggest() { return p.getBoolean("suggest", true); }
+    static boolean fix() { return p.getBoolean("fix", true); }
+    static boolean learn() { return p.getBoolean("learn", true); }
     static boolean persian() { return p.getBoolean("persian", true); }
     static String emoji() { return p.getString("emoji", ""); }
     static boolean keepHistory() { return p.getBoolean("history", true); }
