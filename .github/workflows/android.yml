@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: bash android/build.sh test x86_64 arm64-v8a
+      - run: bash android/build.sh test x86_64 arm64-v8a armeabi-v7a
       - name: Speech for the tests
         run: |
           python3 -m venv /tmp/v
@@ -42,6 +42,7 @@ jobs:
       matrix:
         include:
           - { api: 29, abi: x86_64 }
+          - { api: 30, abi: armeabi-v7a }
           - { api: 34, abi: x86_64 }
           - { api: 34, abi: arm64-v8a }
           - { api: 36, abi: x86_64 }

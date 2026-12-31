@@ -39,6 +39,8 @@ native() { # abi
         x86_64)      T=x86_64-linux-android;     C=x86_64-linux-android24-clang ;;
     esac
     rustup target add $T
+    # کد ۳۲بیتیِ موتور NEON می‌خواهد؛ گوشی‌های اندروید ۷ به بالا آن را دارند
+    export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS='-C target-feature=+neon'
     (cd work/tinyasr && cargo build --release --features c-api --target $T)
     mkdir -p "work/lib/$1"
     "$BIN/$C" -shared -fPIC -O2 -Wall -Iwork/tinyasr/include jni/voice.c "work/tinyasr/target/$T/release/libtinyasr.a" \
