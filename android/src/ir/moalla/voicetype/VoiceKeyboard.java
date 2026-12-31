@@ -60,7 +60,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
     private String swiped = "";
     /** فاصله‌ی آخر را خود کیبورد گذاشته است؛ علامت بعدی جای آن می‌نشیند. */
     private boolean softSpace;
-    /** آخرین چیز را کاربر با کلیدها نوشته، نه با صدا؛ فقط آن وقت کلمه‌ی بعدی حدس زده می‌شود. */
+    /** آخرین چیز را کاربر با کلیدها نوشته، نه با صدا؛ فقط آن وقت پیشنهاد می‌آید تا دکمه‌ی میکروفون زیر انگشت جابه‌جا نشود. */
     private boolean byHand;
     /** نوشته‌ی کاربر پیش از اصلاح خودکار و شکلِ درست‌شده‌اش؛ پاک‌کردنِ بلافاصله آن را برمی‌گرداند. */
     private String wrong = "", right = "";
@@ -372,7 +372,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         Words d = words();
         int id = ++asked;
         CharSequence before = textBefore(ic, w.length());
-        if (!Settings.suggest() || d == null || w.length() >= WORD_MAX || w.isEmpty() && (!byHand || before.length() == 0)) { ideas(new ArrayList<>()); return; }
+        if (!Settings.suggest() || d == null || w.length() >= WORD_MAX || !byHand || w.isEmpty() && before.length() == 0) { ideas(new ArrayList<>()); return; }
         boolean big = !persian && (w.isEmpty() ? keys.shift() == 1 : Character.isUpperCase(w.charAt(0))), fix = Settings.fix();
         READER.execute(() -> {
             int[] c = d.context(before);
