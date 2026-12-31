@@ -44,12 +44,21 @@ final class EditorConn implements Conn {
         String now = fixed + live;
         int same = 0, most = Math.min(old.length(), now.length());
         while (same < most && old.charAt(same) == now.charAt(same)) same++;
-        if (old.length() > same) ic.deleteSurroundingText(old.length() - same, 0);
+        if (old.length() > same) erase(old.length() - same);
         if (now.length() > same) ic.commitText(now.substring(same), 1, null);
     }
 
     @Override public void keep() { }
-    @Override public void delete(int n) { ic.deleteSurroundingText(n, 0); }
+    @Override public void delete(int n) { erase(n); }
+
+    /**
+     * کیبورد کاربر آخرین کلمه را «در حال نوشتن» علامت می‌زند و پاک کردن از روی چنین کلمه‌ای می‌پرد و کلمه‌ی قبلش را برمی‌دارد.
+     * نوشتنِ متن خالی این علامت را برمی‌دارد، بعد همان حرف‌های خودمان پاک می‌شوند.
+     */
+    private void erase(int n) {
+        ic.commitText("", 1, null);
+        ic.deleteSurroundingText(n, 0);
+    }
     @Override public void enter() { if (!service.pressSend()) ic.performEditorAction(ImeConn.action(info)); }
     @Override public boolean finalOnly() { return false; }
 }

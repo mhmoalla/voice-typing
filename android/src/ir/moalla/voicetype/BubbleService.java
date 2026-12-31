@@ -107,6 +107,8 @@ public final class BubbleService extends AccessibilityService implements Dictati
         Rect keyboard = keyboard();
         AccessibilityNodeInfo n = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (n != null && !n.isEditable()) n = null;
+        // در صفحه‌های وبِ اندرویدهای قدیمی، فوکوس به خودِ کادر گزارش نمی‌شود
+        if (n == null && keyboard != null && Build.VERSION.SDK_INT < 33) n = focused(getRootInActiveWindow(), 0);
         boolean hidden = secret || (n != null && n.isPassword()) || ownKeyboard();
         boolean field = !hidden && keyboard != null && (n != null || (Build.VERSION.SDK_INT >= 33 && started));
         if (!field || !Settings.bubble()) {
@@ -126,6 +128,16 @@ public final class BubbleService extends AccessibilityService implements Dictati
         anchor(f, keyboard);
         if (!shown) dictation.preload();
         show();
+    }
+
+    private static AccessibilityNodeInfo focused(AccessibilityNodeInfo n, int depth) {
+        if (n == null || depth > 40) return null;
+        if (n.isEditable() && n.isFocused()) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo x = focused(n.getChild(i), depth + 1);
+            if (x != null) return x;
+        }
+        return null;
     }
 
     private void lost() {

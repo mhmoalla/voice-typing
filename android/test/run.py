@@ -146,7 +146,9 @@ ok('bubble appears', p is not None, str(p))
 shot('bubble-1-idle')
 if p:
     tap(p)
-    time.sleep(3.5)
+    end = time.time() + 9
+    while len(text()) <= 5 and time.time() < end:
+        time.sleep(0.2)
     shot('bubble-2-listening')
     live = text()
     ok('live text in the field while talking', len(live) > 5, live)
@@ -215,7 +217,7 @@ if p:
 
 # ۷. کیبورد صوتی
 ref = speech('short')
-sh(f'ime enable {PKG}/.VoiceKeyboard')
+sh('am force-stop test.host')  # کیبورد تازه با اولین کادر باز شود و خودش شنیدن را شروع کند.sleep(2)(f'ime enable {PKG}/.VoiceKeyboard')
 sh(f'ime set {PKG}/.VoiceKeyboard')
 host('chat', '--es text ABC')
 time.sleep(4)
