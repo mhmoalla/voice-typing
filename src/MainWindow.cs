@@ -53,7 +53,7 @@ namespace VoiceType
         TextBox hotkeyBox, wordsBox;
         TextBlock hotkeyNote;
         ComboBox modeBox, micBox, langBox, digitsBox, stopBox;
-        CheckBox soundsBox, commandsBox, barBox, startupBox, lowCpuBox, pasteBox;
+        CheckBox soundsBox, commandsBox, barBox, iconBox, startupBox, lowCpuBox, pasteBox;
         Border testFill;
         Button testButton;
         // تاریخچه
@@ -703,13 +703,16 @@ namespace VoiceType
             // برنامه
             barBox = Switch();
             OnSwitch(barBox, delegate(bool on) { s.ShowBar = on; });
+            iconBox = Switch();
+            OnSwitch(iconBox, delegate(bool on) { s.FieldIcon = on; });
             stopBox = Combo(250, "بعد از ۱۵ ثانیه سکوت", "بعد از ۳۰ ثانیه سکوت", "بعد از ۱ دقیقه سکوت", "بعد از ۳ دقیقه سکوت", "هیچ‌وقت");
             OnPick(stopBox, delegate(int i) { s.AutoStop = Stops[i]; }, false);
             startupBox = Switch();
             startupBox.Checked += delegate { SetStartup(true); };
             startupBox.Unchecked += delegate { SetStartup(false); };
             Section(page, "برنامه",
-                Row("نوار میکروفون همیشه روی صفحه باشد", "اگر خاموش باشد، نوار فقط هنگام گوش دادن می‌آید.", barBox),
+                Row("آیکون میکروفون بالای محل تایپ", "هر جا بشود نوشت، آیکون کوچکی بالای آن می‌آید. رویش کلیک کنید و حرف بزنید.", iconBox),
+                Row("نوار میکروفون همیشه روی صفحه باشد", "اگر خاموش باشد، نوار فقط وقتی می‌آید که برنامه کادر نوشتن را پیدا نکند یا پیامی داشته باشد.", barBox),
                 Row("خاموش شدن خودکار", "اگر این مدت چیزی نگویید، گوش دادن تمام می‌شود.", stopBox),
                 Row("با روشن شدن ویندوز اجرا شود", "برنامه بی‌صدا کنار ساعت می‌نشیند.", startupBox));
 
@@ -966,6 +969,7 @@ namespace VoiceType
             soundsBox.IsChecked = s.Sounds;
             commandsBox.IsChecked = s.Commands;
             barBox.IsChecked = s.ShowBar;
+            iconBox.IsChecked = s.FieldIcon;
             lowCpuBox.IsChecked = s.LowCpu;
             pasteBox.IsChecked = s.Paste;
             startupBox.IsChecked = Settings.RunAtStartup;

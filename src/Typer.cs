@@ -29,6 +29,8 @@ namespace VoiceType
         [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr token);
 
         const uint KEYUP = 2, UNICODE = 4;
+        /// <summary>نشانه‌ی کلیدهایی که خود برنامه می‌زند، تا با کلیدهای کاربر اشتباه نشوند.</summary>
+        public static readonly IntPtr Mark = new IntPtr(0x4D4F414C);
         const ushort VK_BACK = 0x08, VK_RETURN = 0x0D, VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_V = 0x56;
 
         struct Done { public int Length; public IntPtr Window; }
@@ -53,24 +55,59 @@ namespace VoiceType
         /// <summary>یادِ «پاکش کن» را خالی می‌کند؛ اول هر بار شنیدن.</summary>
         public void Forget() { queue.Add(delegate { done.Clear(); }); }
 
-        public void Text(string s)
+        string shown = "";          // متنِ زنده‌ای که الان در کادر است و هنوز قطعی نشده؛ فقط در نخ همین کلاس
+        volatile int generation;    // با هر دست بردنِ کاربر در متن یک شماره جلو می‌رود
+        volatile int writes;
+
+        public void Text(string s) { Write(s, ""); }
+
+        /// <summary>
+        /// متن قطعی را می‌نویسد و متن زنده را پشت سرش. متن زنده‌ی قبلی فقط همان‌قدر که عوض شده پاک و از نو نوشته می‌شود.
+        /// </summary>
+        public void Write(string final, string live)
         {
+            int g = generation, n = ++writes; // فقط نخ اصلی این را زیاد می‌کند
             queue.Add(delegate
             {
+                if (final.Length == 0 && n != writes) return; // متن زنده‌ی تازه‌تری در راه است
                 WaitModifiers();
+                if (g != generation) return; // کاربر مکان‌نما را جابه‌جا کرده؛ این متن دیگر جایی ندارد
+                string want = final + live;
+                if (want == shown) { shown = live; if (final.Length > 0) done.Push(new Done { Length = final.Length, Window = GetForegroundWindow() }); return; }
                 IntPtr w = GetForegroundWindow();
                 if (IsProtected(w)) { Blocked(); return; }
-                if (!Paste || !PasteText(s)) TypeText(s);
-                done.Push(new Done { Length = s.Length, Window = w });
+                if (!Paste || shown.Length > 0 || live.Length > 0 || !PasteText(want))
+                {
+                    int same = Common(shown, want);
+                    List<INPUT> l = new List<INPUT>();
+                    for (int i = same; i < shown.Length; i++) { l.Add(Key(VK_BACK, 0)); l.Add(Key(VK_BACK, KEYUP)); }
+                    for (int i = same; i < want.Length; i++) { l.Add(Uni(want[i], 0)); l.Add(Uni(want[i], KEYUP)); }
+                    if (!Send(l, g)) { shown = ""; return; }
+                }
+                shown = live;
+                if (final.Length > 0) done.Push(new Done { Length = final.Length, Window = w });
             });
         }
 
-        static void TypeText(string s)
+        /// <summary>از همین لحظه چیزی پاک نمی‌شود: کاربر کلیدی زده یا جای دیگری رفته. از هر نخی می‌شود صدا زد.</summary>
+        public void Break()
         {
-            List<INPUT> l = new List<INPUT>();
-            foreach (char c in s) { l.Add(Uni(c, 0)); l.Add(Uni(c, KEYUP)); }
-            Send(l);
+            Interlocked.Increment(ref generation);
+            queue.Add(delegate { shown = ""; done.Clear(); });
         }
+
+        /// <summary>چند حرف اول دو متن یکی است.</summary>
+        internal static int Common(string a, string b)
+        {
+            int n = 0;
+            while (n < a.Length && n < b.Length && a[n] == b[n]) n++;
+            if (n == a.Length) return n; // فقط ادامه‌ی متن است؛ چیزی پاک نمی‌شود
+            // حرف را از نیم‌فاصله یا اعرابِ چسبیده‌اش جدا نکن
+            while (n > 0 && (Sticks(a[n]) || (n < b.Length && Sticks(b[n])))) n--;
+            return n;
+        }
+
+        static bool Sticks(char c) { return c == '\u200c' || c == '\u200d' || (c >= '\u064B' && c <= '\u065F') || c == '\u0670' || char.IsLowSurrogate(c); }
 
         /// <summary>Shift+Enter: در برنامه‌های چت به‌جای فرستادن پیام، خط تازه باز می‌کند.</summary>
         public void NewLine(int count)
@@ -184,25 +221,34 @@ namespace VoiceType
         /// <summary>از آخرین باری که پرسیده شد، این کلید زده شده است یا نه.</summary>
         public static bool Pressed(int vk) { return (GetAsyncKeyState(vk) & 0x8001) != 0; }
 
-        static void Send(List<INPUT> l)
+        static void Send(List<INPUT> l) { foreach (INPUT[] a in Batches(l)) { SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT))); Thread.Sleep(8); } }
+
+        /// <summary>اگر وسط کار کاربر دست به متن ببرد، بقیه فرستاده نمی‌شود.</summary>
+        bool Send(List<INPUT> l, int g)
         {
-            const int Batch = 40;
-            for (int i = 0; i < l.Count; i += Batch)
+            foreach (INPUT[] a in Batches(l))
             {
-                INPUT[] a = l.GetRange(i, Math.Min(Batch, l.Count - i)).ToArray();
+                if (g != generation) return false;
                 SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT)));
                 Thread.Sleep(8);
             }
+            return true;
+        }
+
+        static IEnumerable<INPUT[]> Batches(List<INPUT> l)
+        {
+            const int Batch = 40;
+            for (int i = 0; i < l.Count; i += Batch) yield return l.GetRange(i, Math.Min(Batch, l.Count - i)).ToArray();
         }
 
         static INPUT Uni(char c, uint flags)
         {
-            INPUT i = new INPUT(); i.type = 1; i.u.ki.scan = c; i.u.ki.flags = UNICODE | flags; return i;
+            INPUT i = new INPUT(); i.type = 1; i.u.ki.scan = c; i.u.ki.flags = UNICODE | flags; i.u.ki.extra = Mark; return i;
         }
 
         static INPUT Key(ushort vk, uint flags)
         {
-            INPUT i = new INPUT(); i.type = 1; i.u.ki.vk = vk; i.u.ki.flags = flags; return i;
+            INPUT i = new INPUT(); i.type = 1; i.u.ki.vk = vk; i.u.ki.flags = flags; i.u.ki.extra = Mark; return i;
         }
 
         // ویندوز بی‌صدا جلوی تایپ در برنامه‌های «Run as administrator» را می‌گیرد

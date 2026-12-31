@@ -21,9 +21,9 @@ if (-not $Test) {
 }
 & (Join-Path $src 'make-icon.ps1') -Out $src
 $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
-$refs = 'WPF\PresentationFramework.dll', 'WPF\PresentationCore.dll', 'WPF\WindowsBase.dll', 'System.Xaml.dll', 'System.dll', 'System.Core.dll' |
+$refs = 'WPF\PresentationFramework.dll', 'WPF\PresentationCore.dll', 'WPF\WindowsBase.dll', 'WPF\UIAutomationClient.dll', 'WPF\UIAutomationTypes.dll', 'System.Xaml.dll', 'System.dll', 'System.Core.dll' |
         ForEach-Object { '/r:' + (Join-Path $fw $_) }
-$cs = 'Program.cs', 'Edition.cs', 'Bar.cs', 'MainWindow.cs', 'Theme.cs', 'Settings.cs', 'Engine.cs', 'Json.cs', 'Mic.cs', 'Typer.cs', 'TextFix.cs', 'Audio.cs', 'Files.cs', 'Refill.cs', 'Pack.cs', 'Test.cs' |
+$cs = 'Program.cs', 'Edition.cs', 'Bar.cs', 'FieldIcon.cs', 'InputWatch.cs', 'MainWindow.cs', 'Theme.cs', 'Settings.cs', 'Engine.cs', 'Json.cs', 'Mic.cs', 'Typer.cs', 'TextFix.cs', 'Audio.cs', 'Files.cs', 'Refill.cs', 'Pack.cs', 'Test.cs' |
       ForEach-Object { Join-Path $src $_ }
 
 function Build([string]$outDir, [string]$exe, [string[]]$defines, [string[]]$modelFiles, [string]$main, [switch]$Single) {
@@ -72,6 +72,7 @@ function Build([string]$outDir, [string]$exe, [string[]]$defines, [string[]]$mod
 }
 
 if ($Test) {
+    $refs += '/r:' + (Join-Path $fw 'System.Drawing.dll')
     Build $Test 'VoiceTypeTest.exe' @('DEVTEST') $null 'VoiceType.DevTest'
 } else {
     Build (Join-Path $Out 'برنامه') 'VoiceType.exe' @() @('fa.tzf', 'en-fa.tzf') ''

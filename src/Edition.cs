@@ -10,7 +10,7 @@ using System.Reflection;
 #endif
 [assembly: AssemblyDescription("تایپ صوتی آفلاین با مدل TinyASR")]
 [assembly: AssemblyCompany("آکادمی معلی")]
-[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
 
 namespace VoiceType
 {
@@ -26,7 +26,7 @@ namespace VoiceType
         public static readonly string Id = "VoiceType";
         public static readonly string Name = "تایپ صوتی";
 #endif
-        public const string Version = "۲٫۱";
+        public const string Version = "۲٫۴";
         public const string Maker = "آکادمی معلی";
     }
 }

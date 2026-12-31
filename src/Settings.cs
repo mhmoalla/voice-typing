@@ -22,7 +22,8 @@ namespace VoiceType
         public string Mode = "smart";
         public string Words = "";
         public int AutoStop = 60;      // ثانیه‌ی سکوت؛ صفر یعنی هرگز
-        public bool ShowBar = true;
+        public bool ShowBar = false;   // نوار شناور همیشه روی صفحه
+        public bool FieldIcon = true;  // آیکون کوچک بالای محل تایپ
         public bool Sounds = true;
         public bool Commands = true;
         public bool LatinDigits = false;
@@ -100,6 +101,7 @@ namespace VoiceType
                 if (d.TryGetValue("words", out v)) s.Words = v.Replace("\\n", "\n");
                 if (d.TryGetValue("autostop", out v) && int.TryParse(v, out n)) s.AutoStop = n;
                 if (d.TryGetValue("showbar", out v)) s.ShowBar = v == "1";
+                if (d.TryGetValue("fieldicon", out v)) s.FieldIcon = v == "1";
                 if (d.TryGetValue("sounds", out v)) s.Sounds = v == "1";
                 if (d.TryGetValue("commands", out v)) s.Commands = v == "1";
                 if (d.TryGetValue("latindigits", out v)) s.LatinDigits = v == "1";
@@ -121,7 +123,7 @@ namespace VoiceType
             {
                 "lang=" + Lang, "mic=" + Mic, "mods=" + (int)(WantMods ?? Mods), "key=" + (WantKey ?? Key), "mode=" + Mode,
                 "words=" + Words.Replace("\r", "").Replace("\n", "\\n"), "autostop=" + AutoStop,
-                "showbar=" + B(ShowBar), "sounds=" + B(Sounds), "commands=" + B(Commands),
+                "showbar=" + B(ShowBar), "fieldicon=" + B(FieldIcon), "sounds=" + B(Sounds), "commands=" + B(Commands),
                 "latindigits=" + B(LatinDigits), "paste=" + B(Paste), "lowcpu=" + B(LowCpu), "welcomed=" + B(Welcomed),
                 "barx=" + BarX.ToString(CultureInfo.InvariantCulture), "bary=" + BarY.ToString(CultureInfo.InvariantCulture)
             };

@@ -32,6 +32,11 @@ namespace VoiceType
                     case "files": return FilesRun(a);
                     case "live2": return LiveFast(a);
                     case "queue": return QueueRun(a);
+                    case "icon": Pack.Models = a[2]; return Shots(a[1], DoIcon);
+                    case "flow": Pack.Models = a[2]; flowKind = a[3]; if (a.Length > 4) flowAudio = a[4]; return Shots(a[1], flowKind == "voice" ? (Action<App, string>)DoVoice : DoFlow);
+                    case "look": return Shots(a[1], DoLook);
+                    case "iconcpu": return Shots(a[1], DoIconCpu);
+                    case "fields": return FieldsRun(a[1], int.Parse(a[2]));
                 }
                 return 2;
             }
@@ -439,6 +444,413 @@ namespace VoiceType
                 if (deep != null) return deep;
             }
             return null;
+        }
+
+        // ---------- پیدا کردن محل تایپ ----------
+
+        /// <summary>fields خروجی ثانیه: هر تغییرِ محل تایپ را همان‌طور که کاربر بین برنامه‌ها می‌گردد می‌نویسد؛ متن کادرها نوشته نمی‌شود.</summary>
+        static int FieldsRun(string outFile, int seconds)
+        {
+            StringBuilder b = new StringBuilder();
+            FieldFinder f = new FieldFinder();
+            f.Changed += delegate(Field x)
+            {
+                lock (b) b.AppendLine("  => " + (x == null ? "none" : (x.CaretOnly ? "caret " : "field ") + x.Box + "  icon at " + FieldIcon.Spot(x, 1)));
+            };
+            f.Enabled = true;
+            Stopwatch clock = Stopwatch.StartNew();
+            string before = "", name = "?";
+            IntPtr front = IntPtr.Zero;
+            while (clock.Elapsed.TotalSeconds < seconds)
+            {
+                Thread.Sleep(100);
+                if (GetForegroundWindow() != front)
+                {
+                    uint pid;
+                    GetWindowThreadProcessId(front = GetForegroundWindow(), out pid);
+                    try { using (Process p = Process.GetProcessById((int)pid)) name = p.ProcessName; } catch (ArgumentException) { }
+                }
+                string now = name + ": " + f.Detail;
+                if (now != before) lock (b) b.AppendLine(clock.Elapsed.TotalSeconds.ToString("0.0") + "s " + now);
+                before = now;
+            }
+            using (Process me = Process.GetCurrentProcess())
+                lock (b) b.AppendLine("cpu=" + me.TotalProcessorTime.TotalSeconds.ToString("0.00") + "s of " + seconds + "s  private=" + me.PrivateMemorySize64 / 1048576 + "MB");
+            lock (b) File.WriteAllText(outFile, b.ToString(), Encoding.UTF8);
+            return 0;
+        }
+
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point p);
+        [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
+
+        /// <summary>icon خروجی پوشه‌ی‌مدل: آیکون واقعی بالای کادرِ پنجره‌ی آزمایش می‌آید و با موس روی آن کلیک می‌شود.</summary>
+        static void DoIcon(App a, string dir)
+        {
+            StringBuilder b = new StringBuilder();
+            TextBox box = new TextBox { Height = 40, FontSize = 16, Margin = new Thickness(30, 60, 30, 0), VerticalAlignment = VerticalAlignment.Top, FlowDirection = FlowDirection.RightToLeft, Text = "این‌جا بنویسید" };
+            Button other = new Button { Content = "دکمه", Width = 80, Height = 30, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 20) };
+            Grid g = new Grid();
+            g.Children.Add(box);
+            g.Children.Add(other);
+            Window w = new Window { Width = 520, Height = 240, Title = "آزمایش آیکون", WindowStartupLocation = WindowStartupLocation.CenterScreen, Topmost = true, Content = g };
+            w.Show();
+            w.Activate();
+            box.Focus();
+            IntPtr me = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            a.finder.Enabled = true;
+            Wait(1500);
+            b.AppendLine("in front=" + (GetForegroundWindow() == me) + "  icon visible=" + a.fieldIcon.IsVisible + "  detail: " + a.finder.Detail);
+            Screen(w, Path.Combine(dir, "icon-1-idle.png"));
+            if (GetForegroundWindow() == me && a.fieldIcon.IsVisible)
+            {
+                System.Drawing.Point keep;
+                GetCursorPos(out keep);
+                Point p = a.fieldIcon.DevCenter;
+                for (int i = 1; i <= 2; i++)
+                {
+                    SetCursorPos((int)p.X, (int)p.Y);
+                    Wait(150);
+                    mouse_event(2, 0, 0, 0, IntPtr.Zero);
+                    mouse_event(4, 0, 0, 0, IntPtr.Zero);
+                    Wait(900);
+                    b.AppendLine("click " + i + ": state=" + a.State + "  field kept focus=" + (GetForegroundWindow() == me && box.IsKeyboardFocused));
+                    Screen(w, Path.Combine(dir, "icon-" + (i + 1) + "-click.png"));
+                }
+                SetCursorPos(keep.X, keep.Y);
+                other.Focus();
+                Wait(900);
+                b.AppendLine("on a button: icon visible=" + a.fieldIcon.IsVisible);
+                box.Focus();
+                Wait(900);
+                b.AppendLine("back in field: icon visible=" + a.fieldIcon.IsVisible);
+                a.Settings.FieldIcon = false;
+            }
+            w.Close();
+            Wait(900);
+            b.AppendLine("window closed: icon visible=" + a.fieldIcon.IsVisible);
+            File.WriteAllText(Path.Combine(dir, "icon.txt"), b.ToString(), Encoding.UTF8);
+        }
+
+        /// <summary>iconcpu خروجی: پردازنده‌ای که موج زنده‌ی آیکون هنگام شنیدن می‌گیرد.</summary>
+        static void DoIconCpu(App a, string dir)
+        {
+            FieldIcon icon = new FieldIcon();
+            icon.Show();
+            StringBuilder b = new StringBuilder();
+            Random r = new Random(1);
+            foreach (bool on in new[] { false, true })
+            {
+                icon.State(on ? BarState.Listening : BarState.Idle, "Ctrl + Space");
+                Wait(800);
+                double from = Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds;
+                for (int i = 0; i < 150; i++) { if (on) icon.Level((float)(0.02 + 0.1 * r.NextDouble())); Wait(40); }
+                b.AppendLine((on ? "listening " : "idle ") + ((Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds - from) / 60).ToString("0.0") + "% of one core");
+            }
+            File.WriteAllText(Path.Combine(dir, "cpu.txt"), b.ToString());
+        }
+
+        /// <summary>look خروجی: همه‌ی حالت‌های آیکون بالای کادرهای نمونه، سه برابر، در پوسته‌ی روشن و تیره؛ بیرون از صفحه.</summary>
+        static void DoLook(App a, string dir)
+        {
+            const int K = 3, W = 330, H = 112;
+            string[] names = { "idle", "hover", "live", "quiet", "busy" };
+            using (System.Drawing.Bitmap sheet = new System.Drawing.Bitmap(W * K * 2, H * K * names.Length))
+            {
+                using (System.Drawing.Graphics d = System.Drawing.Graphics.FromImage(sheet))
+                for (int t = 0; t < 2; t++)
+                {
+                    Ui.Force = t == 0 ? Ui.LightTheme : Ui.DarkTheme;
+                    FieldIcon icon = new FieldIcon();
+                    icon.Show();
+                    icon.State(BarState.Idle, "Ctrl + Space");
+                    d.FillRectangle(new System.Drawing.SolidBrush(t == 0 ? System.Drawing.Color.FromArgb(247, 248, 250) : System.Drawing.Color.FromArgb(32, 33, 36)), t * W * K, 0, W * K, sheet.Height);
+                    for (int n = 0; n < names.Length; n++)
+                    {
+                        if (n == 1) icon.DevHover(true);
+                        if (n == 2) { icon.State(BarState.Listening, "Ctrl + Space"); double[] v = { .02, .05, .2, .09, .03, .12, .3, .16, .04, .02, .07, .22, .11, .28, .06, .1 }; for (int i = 0; i < 30; i++) { icon.Level((float)v[i / 2 % v.Length]); Wait(45); } }
+                        if (n == 3) for (int i = 0; i < 30; i++) icon.Level(0);
+                        if (n == 4) icon.State(BarState.Finishing, "Ctrl + Space");
+                        Wait(420);
+                        int x = t * W * K + 20 * K, y = n * H * K + 54 * K;
+                        using (System.Drawing.Pen pen = new System.Drawing.Pen(t == 0 ? System.Drawing.Color.FromArgb(205, 209, 217) : System.Drawing.Color.FromArgb(80, 84, 94), K))
+                        using (System.Drawing.SolidBrush fill = new System.Drawing.SolidBrush(t == 0 ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(42, 44, 49)))
+                        { d.FillRectangle(fill, x, y, (W - 40) * K, 40 * K); d.DrawRectangle(pen, x, y, (W - 40) * K, 40 * K); }
+                        FrameworkElement root = (FrameworkElement)icon.Content;
+                        RenderTargetBitmap bmp = new RenderTargetBitmap((int)root.ActualWidth * K, (int)root.ActualHeight * K, 96 * K, 96 * K, PixelFormats.Pbgra32);
+                        bmp.Render(root);
+                        PngBitmapEncoder enc = new PngBitmapEncoder();
+                        enc.Frames.Add(BitmapFrame.Create(bmp));
+                        using (MemoryStream m = new MemoryStream())
+                        {
+                            enc.Save(m);
+                            using (System.Drawing.Bitmap i = new System.Drawing.Bitmap(m))
+                            {
+                                Point spot = FieldIcon.Spot(new Field { Box = new Rect(520, 554, W - 40, 40) }, 1); // جای واقعی نسبت به کادر
+                                d.DrawImage(i, x + (int)(spot.X - 520) * K, y + (int)(spot.Y - 554) * K, i.Width, i.Height);
+                            }
+                        }
+                    }
+                    icon.Close();
+                }
+                Ui.Force = null;
+                sheet.Save(Path.Combine(dir, "look.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+
+        static string flowKind = "self", flowAudio;
+
+        /// <summary>flow خروجی مدل‌ها voice فایل: صدای واقعی با سرعت حرف زدن داده می‌شود و وسطش به کادر دوم می‌رود.</summary>
+        static void DoVoice(App a, string dir)
+        {
+            StringBuilder b = new StringBuilder();
+            a.NoMic = true;
+            bool keepIcon = a.Settings.FieldIcon, keepBar = a.Settings.ShowBar;
+            a.Settings.FieldIcon = true;
+            a.Settings.ShowBar = false;
+            StackPanel g = new StackPanel { Margin = new Thickness(30, 50, 30, 20) };
+            for (int i = 0; i < 2; i++) g.Children.Add(new TextBox { Height = 80, FontSize = 15, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 46), FlowDirection = FlowDirection.RightToLeft });
+            Window w = new Window { Width = 640, Height = 380, Title = "آزمایش با صدا", WindowStartupLocation = WindowStartupLocation.CenterScreen, Topmost = true, Content = g };
+            TextBox one = (TextBox)g.Children[0], two = (TextBox)g.Children[1];
+            w.Show();
+            IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            Front(h);
+            one.Focus();
+            a.finder.Enabled = true;
+            Wait(1500);
+            a.Toggle();
+            List<float> all = new List<float>();
+            using (AudioFile f = new AudioFile(flowAudio)) { float[] x; while (all.Count < 16 * 16000 && (x = f.Read()) != null) all.AddRange(x); }
+            Stopwatch clock = Stopwatch.StartNew();
+            string last = "";
+            bool moved = false;
+            for (int i = 0; i < all.Count; i += 1600)
+            {
+                if (GetForegroundWindow() != h) { b.AppendLine("lost the front; stopped"); break; }
+                a.DevPush(all.GetRange(i, Math.Min(1600, all.Count - i)).ToArray());
+                while (clock.ElapsedMilliseconds < i / 16) Wait(10);
+                if (!moved && i > 8 * 16000) { moved = true; Tap(9); b.AppendLine("---- Tab to the second field"); }
+                string now = moved ? two.Text : one.Text;
+                if (now != last) b.AppendLine((i / 16000.0).ToString("0.0") + "s " + now);
+                last = now;
+            }
+            a.Toggle();
+            Wait(1500);
+            b.AppendLine().AppendLine("first:  " + one.Text).AppendLine("second: " + two.Text).AppendLine("state=" + a.State + " bar=" + a.DevBarVisible + " real input=" + a.watch.Real);
+            if (a.History.Count > 0) b.AppendLine("history: " + a.History[0].Text);
+            a.Settings.FieldIcon = keepIcon;
+            a.Settings.ShowBar = keepBar;
+            File.WriteAllText(Path.Combine(dir, "voice.txt"), b.ToString(), Encoding.UTF8);
+            w.Close();
+        }
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [StructLayout(LayoutKind.Sequential)]
+        struct PT { public int X, Y; }
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+        static string Under()
+        {
+            System.Drawing.Point c;
+            GetCursorPos(out c);
+            uint pid;
+            GetWindowThreadProcessId(WindowFromPoint(new PT { X = c.X, Y = c.Y }), out pid);
+            return pid == Process.GetCurrentProcess().Id ? "test" : "other " + pid;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct LASTINPUT { public int Size, Time; }
+        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUT i);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+
+        /// <summary>صبر می‌کند تا کاربر دو ثانیه دست نگه دارد، بعد پنجره‌ی آزمایش را جلو می‌آورد.</summary>
+        static void Front(IntPtr h)
+        {
+            for (int i = 0; i < 300; i++)
+            {
+                LASTINPUT l = new LASTINPUT { Size = 8 };
+                GetLastInputInfo(ref l);
+                if (Environment.TickCount - l.Time > 3000) break;
+                Wait(100);
+            }
+            if (GetForegroundWindow() == h) return;
+            keybd_event(0xE8, 0, 0, IntPtr.Zero); // ویندوز فقط بعد از یک ورودی اجازه‌ی جلو آمدن می‌دهد
+            SetForegroundWindow(h);
+            keybd_event(0xE8, 0, 2, IntPtr.Zero);
+            Wait(200);
+        }
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder b, int n);
+
+        static void Tap(byte vk) { keybd_event(vk, 0, 0, IntPtr.Zero); keybd_event(vk, 0, 2, IntPtr.Zero); }
+
+        /// <summary>متن کادری که فوکوس دارد؛ از نخ دیگری پرسیده می‌شود تا پنجره‌ی خود آزمایش قفل نشود.</summary>
+        static string ReadFocused()
+        {
+            string r = null;
+            Thread t = new Thread(delegate()
+            {
+                try
+                {
+                    System.Windows.Automation.AutomationElement e = System.Windows.Automation.AutomationElement.FocusedElement;
+                    object p;
+                    if (e.TryGetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern, out p)) r = ((System.Windows.Automation.ValuePattern)p).Current.Value;
+                    else if (e.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out p)) r = ((System.Windows.Automation.TextPattern)p).DocumentRange.GetText(-1);
+                }
+                catch (Exception x) { r = "ERR " + x.GetType().Name; }
+            });
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+            for (int i = 0; i < 60 && t.IsAlive; i++) Wait(25);
+            return r == null ? null : r.Replace("\uFFFC", ""); // نشانه‌ی کادر خالی در مرورگر
+        }
+
+        /// <summary>flow خروجی مدل‌ها self|web: متن زنده در کادر، رفتن به کادر دیگر، بیرون رفتن از کادر، منوی راست‌کلیک.</summary>
+        static void DoFlow(App a, string dir)
+        {
+            StringBuilder b = new StringBuilder();
+            int bad = 0;
+            Action<string, bool, string> check = delegate(string what, bool ok, string more) { if (!ok) bad++; b.AppendLine((ok ? "ok    " : "WRONG ") + what + "   " + more); };
+            bool keepIcon = a.Settings.FieldIcon, keepBar = a.Settings.ShowBar;
+            a.NoMic = true;
+            a.Settings.FieldIcon = true;
+            a.Settings.ShowBar = false;
+            a.Settings.Paste = false;
+            Window w = null;
+            IntPtr front = IntPtr.Zero;
+            if (flowKind != "web")
+            {
+                StackPanel g = new StackPanel { Margin = new Thickness(30, 50, 30, 20) };
+                for (int i = 0; i < 2; i++) g.Children.Add(new TextBox { Height = 36, FontSize = 16, Margin = new Thickness(0, 0, 0, 46), FlowDirection = FlowDirection.RightToLeft });
+                g.Children.Add(new Button { Content = "دکمه", Width = 80, Height = 30 });
+                w = new Window { Width = 560, Height = 320, Title = "آزمایش رفتار", WindowStartupLocation = WindowStartupLocation.CenterScreen, Topmost = true, Content = g };
+                w.Show();
+                w.Activate();
+                g.Children[0].Focus();
+                front = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                Front(front);
+                g.Children[0].Focus();
+            }
+            else
+                for (int i = 0; i < 100 && front == IntPtr.Zero; i++)
+                {
+                    EnumWindows(delegate(IntPtr h, IntPtr x)
+                    {
+                        StringBuilder title = new StringBuilder(200);
+                        GetWindowTextW(h, title, 200);
+                        if (title.ToString().StartsWith("FLOW") && IsWindowVisible(h)) front = h;
+                        return true;
+                    }, IntPtr.Zero);
+                    Wait(100);
+                }
+            if (w == null && front != IntPtr.Zero) { Wait(1500); Front(front); Wait(800); }
+            a.finder.Enabled = true;
+            Wait(1200);
+            for (int i = 0; i < 40 && !a.fieldIcon.IsVisible; i++) Wait(100);
+            Func<bool> here = delegate { return front != IntPtr.Zero && GetForegroundWindow() == front; };
+            Action<string, bool> say = delegate(string t, bool final) { if (!here()) throw new Exception("window lost the front; stopped\r\n" + b); a.DevHear(t, final); Wait(220); };
+            try
+            {
+                check("icon over first field", here() && a.fieldIcon.IsVisible, a.finder.Detail);
+                if (!here() || !a.fieldIcon.IsVisible) return;
+                string first = "";
+                Stopwatch clock;
+                if (flowKind != "menu")
+                {
+                a.Toggle();
+                Wait(500);
+                check("no floating bar while listening", a.State == BarState.Listening && !a.DevBarVisible, a.State + " bar=" + a.DevBarVisible);
+                say("سلام", false);
+                say("سلام من می", false);
+                check("live text in field", ReadFocused() == "سلام من می", "[" + ReadFocused() + "]");
+                say("سلام من می‌خواهم به", false);
+                say("سلام من می‌خواهم به خانه بروم", false);
+                check("live text corrected in field", ReadFocused() == "سلام من می‌خواهم به خانه بروم", "[" + ReadFocused() + "]");
+                a.DevHear("سلام، من می‌خواهم به خانه بروم.", true);
+                a.DevHear("بعد", false);
+                Wait(300);
+                check("final + next live", ReadFocused() == "سلام، من می‌خواهم به خانه بروم. بعد", "[" + ReadFocused() + "]");
+                say("بعد زنگ می‌زنم", false);
+                if (w != null) Screen(w, Path.Combine(dir, "flow-1-live.png"));
+                first = ReadFocused();
+                Tap(9); // کاربر با Tab به کادر دوم می‌رود
+                Wait(700);
+                check("second field starts empty", (ReadFocused() ?? "") == "" && a.State == BarState.Listening, "[" + ReadFocused() + "] " + a.State);
+                say("متن تازه", false);
+                say("متن تازه.", true);
+                check("second field gets only new words", (ReadFocused() ?? "").Trim() == "متن تازه.", "[" + ReadFocused() + "]");
+                say("خط جدید", false);
+                check("command words are not shown", (ReadFocused() ?? "").Trim() == "متن تازه.", "[" + ReadFocused() + "]");
+                say("پاکش کن.", true);
+                Wait(200);
+                check("voice undo", (ReadFocused() ?? "").Trim() == "", "[" + ReadFocused() + "]");
+                say("نیمه‌کاره می‌ماند", false);
+                Tap(0x1B);
+                Wait(500);
+                check("Esc removes the live text", (ReadFocused() ?? "").Trim() == "" && a.State == BarState.Idle, "[" + ReadFocused() + "] " + a.State);
+                a.Toggle();
+                Wait(400);
+                say("جمله‌ی آخر", false);
+                clock = Stopwatch.StartNew();
+                Tap(9); // روی دکمه
+                while (a.fieldIcon.IsVisible && clock.ElapsedMilliseconds < 5000) Wait(10);
+                check("icon gone after leaving the field", !a.fieldIcon.IsVisible && clock.ElapsedMilliseconds < 500, clock.ElapsedMilliseconds + " ms");
+                Wait(1500);
+                check("listening ended by itself, no bar", a.State == BarState.Idle && !a.DevBarVisible, a.State + " bar=" + a.DevBarVisible);
+                b.AppendLine("history: " + (a.History.Count > 1 ? a.History[1].Text + " | " + a.History[0].Text : a.History.Count.ToString()) + "   typed left=[" + a.DevTyped + "]");
+                }
+                if (w == null) return;
+
+                StackPanel g = (StackPanel)w.Content;
+                check("first field kept its text", ((TextBox)g.Children[0]).Text == first, "[" + ((TextBox)g.Children[0]).Text + "]");
+                g.Children[0].Focus();
+                Wait(900);
+                Point p = a.fieldIcon.DevCenter;
+                System.Drawing.Point keep;
+                GetCursorPos(out keep);
+                a.fieldIcon.Topmost = false;
+                a.fieldIcon.Topmost = true; // اگر نسخه‌ی باز کاربر هم آیکونش همین‌جاست، مال آزمایش رو باشد
+                SetCursorPos((int)p.X, (int)p.Y);
+                Wait(200);
+                mouse_event(8, 0, 0, 0, IntPtr.Zero);
+                mouse_event(16, 0, 0, 0, IntPtr.Zero);
+                Wait(700);
+                b.AppendLine("menu made=" + (a.DevMenu != null) + " open after 0.7s=" + (a.DevMenu != null && a.DevMenu.IsOpen) + " under mouse=" + Under());
+                Wait(1800);
+                check("right-click menu stays open", a.DevMenu != null && a.DevMenu.IsOpen && a.fieldIcon.IsVisible, "open=" + (a.DevMenu != null && a.DevMenu.IsOpen) + " icon=" + a.fieldIcon.IsVisible);
+                using (System.Drawing.Bitmap m = new System.Drawing.Bitmap(620, 520))
+                {
+                    using (System.Drawing.Graphics d = System.Drawing.Graphics.FromImage(m)) d.CopyFromScreen((int)p.X - 420, (int)p.Y - 60, 0, 0, m.Size);
+                    m.Save(Path.Combine(dir, "flow-2-menu.png"), System.Drawing.Imaging.ImageFormat.Png);
+                }
+                if (a.DevMenu != null) a.DevMenu.IsOpen = false;
+                SetCursorPos(keep.X, keep.Y);
+                Wait(900);
+                check("focus returned to the field", here() && g.Children[0].IsKeyboardFocused && a.fieldIcon.IsVisible, "front=" + here() + " focused=" + g.Children[0].IsKeyboardFocused + " icon=" + a.fieldIcon.IsVisible + " detail=" + a.finder.Detail);
+                clock = Stopwatch.StartNew();
+                w.WindowState = WindowState.Minimized;
+                while (a.fieldIcon.IsVisible && a.DevFieldWindow == front && clock.ElapsedMilliseconds < 5000) Wait(10);
+                check("icon left the old window", clock.ElapsedMilliseconds < 500, clock.ElapsedMilliseconds + " ms");
+                Wait(600);
+                b.AppendLine("now: icon=" + a.fieldIcon.IsVisible + " old window=" + front + " foreground=" + GetForegroundWindow() + " field window=" + a.DevFieldWindow + " " + a.finder.Detail);
+            }
+            finally
+            {
+                a.Settings.FieldIcon = keepIcon;
+                a.Settings.ShowBar = keepBar;
+                b.AppendLine((bad == 0 ? "ALL OK" : bad + " WRONG") + "   real user input during test: " + a.watch.Real);
+                File.WriteAllText(Path.Combine(dir, "flow.txt"), b.ToString(), Encoding.UTF8);
+                if (w != null) w.Close();
+            }
+        }
+
+        static void Screen(Window w, string file)
+        {
+            using (System.Drawing.Bitmap m = new System.Drawing.Bitmap((int)w.ActualWidth, (int)w.ActualHeight))
+            {
+                using (System.Drawing.Graphics d = System.Drawing.Graphics.FromImage(m)) d.CopyFromScreen((int)w.Left, (int)w.Top, 0, 0, m.Size);
+                m.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+            }
         }
 
         // ---------- نوشتن و چسباندن ----------
