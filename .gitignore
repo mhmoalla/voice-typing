@@ -1,0 +1,8 @@
+# get-models.ps1 downloads these
+models/
+# build output
+dist/
+*.exe
+# personal settings and logs
+settings.txt
+log.txt
