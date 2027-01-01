@@ -8,7 +8,7 @@ import android.view.View;
 
 /** عکس کوچکی از کیبورد با رنگ‌های یک تم، برای انتخاب کردنش. */
 final class ThemeCard extends View {
-    private static final String[] ROWS = { "ضثقفعهخ", "شسیبلات", "زردپوچ" };
+    private static final String[] ROWS = { "ضثقفعهخ", "شسیبلات", "زرذدپوچ" };
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
     private final Ui app;
