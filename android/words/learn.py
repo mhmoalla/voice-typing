@@ -27,7 +27,7 @@ TOK = re.compile(f'[{L}{Z}]+|\\S') if FA else re.compile("[A-Za-z]+(?:'[A-Za-z]+
 STOP = set('.!?؟…:\n-"«»()[]')
 SKIP = set('،,؛;\'*♪')
 BAD = re.compile('^(کون(ی|م|ت|ش|و|ه|تو|شو)?|کیر.{0,3}|کس‌?(کش|شر|خل|کشا).*|کص.*|جنده.*|(ن?می‌?|همی‌?)?گا[ئی]ید.*|بگا(م|ی|د|ه)?|جاکش.*|لاشی.*|دیوث.*|حشری.*|سکس.*|پورن.*|ممه.*|شاش.*|ریدم|ریدی|برین(م|ی)?|عن|گه|گوه.?|تخمی.*|حرومزاد.*|حرامزاد.*|فاحشه.*|عوضی.*)$'
-                 if FA else "^(.*fuck.*|.*shit.*|bitch.*|cunt.*|dick(s|head)?|nigg.*|whore.*|slut.*|puss(y|ies)|cock(s|sucker.*)?|porn.*|.*asshole.*|tits?|faggot.*|sex.*|boobs?|blowjob.*|bastard.*|bullshit.*)$", re.I)
+                 if FA else "^(.*fuck.*|.*shit.*|bitch.*|cunt.*|dick(s|head)?|nigg.*|whore.*|slut.*|puss(y|ies)|cock(s|sucker.*)?|porn.*|.*asshole.*|tits?|faggot.*|sex.*|boobs?|blowjob.*|bastard.*|bullshit.*|l'.*|.*'[iI]{2}|Iike|I'.*I.*|ofthe|inthe|.*[a-z]I.*)$", re.I)
 TAIL = {'ها', 'های', 'هایی', 'هاش', 'هام', 'هات', 'هاشون', 'هامون', 'هاتون', 'هایش', 'هایم', 'هایت', 'هایشان', 'هایمان', 'هایتان', 'هاست', 'هاشان'}
 
 known, verb = {}, {}
@@ -69,15 +69,24 @@ if not FA:
 ENDS = TAIL | {'ام', 'ای', 'اند', 'ایم', 'اید', 'تر', 'ترین', 'تری', 'اش', 'ات', 'شان', 'تان', 'مان', 'شون', 'تون', 'مون'}
 
 
-def right(w):
-    """آیا این کلمه در واژه‌نامه‌ای هست، یا از کلمه‌ای درست و یک پسوند ساخته شده؟"""
+# چسبیده‌های محاوره: کارشون، دستمو، خوبه، کتابا، پدرت
+SPOKEN = sorted('ش م ت ه و ا ی رو مو تو شو شون تون مون شونو تونو مونو اش ام ات ان این ایم اید ها های هاش هام هات هاشون هامون هاتون هارو اشو امو اتو ای ایی هایی یه ست اید یم ین'.split(), key=len, reverse=True)
+
+
+def doubt(w):
+    """کلمه چند بار باید دیده شده باشد تا بماند: در واژه‌نامه هست، از کلمه‌ای درست ساخته شده، یا هیچ‌کدام (اسم یا غلط)."""
     if not FA:
-        return w.lower() in known or w.lower().endswith("'s") and w.lower()[:-2] in known
+        j = w.lower()
+        return 5 if j in known else 40 if j.endswith("'s") and j[:-2] in known else 200
     j = w.replace(Z, '')
     if j in known or j in verb:
-        return True
+        return 5
     a = w.split(Z)
-    return len(a) > 1 and ''.join(a[:-1]) in known and (a[-1] in ENDS or a[-1] in known and len(a[-1]) > 2)
+    if len(a) > 1 and ''.join(a[:-1]) in known and (a[-1] in ENDS or a[-1] in known and len(a[-1]) > 2):
+        return 10
+    if any(j.endswith(e) and len(j) - len(e) > 2 and (j[:-len(e)] in known or j[:-len(e)] in verb) for e in SPOKEN):
+        return 12
+    return 90
 
 
 def tokens(line):
@@ -184,10 +193,10 @@ for j, v in group.items():
     total[best] = total.get(best, 0) + n
     face[j] = best
 # کلمه‌ای که هیچ واژه‌نامه‌ای نمی‌شناسد (اسم‌ها، محاوره، غلط) باید خیلی بیشتر دیده شده باشد
-least, strange = 5, 120 if FA else 200
-fine = {w for w in total if right(w)}
-keep = [(n, w) for w, n in total.items() if not BAD.match(w) and (len(w) > 1 or w in ('و', 'a', 'I')) and len(w) < 25 and n >= (least if w in fine else strange)]
-keep.sort(key=lambda a: (-a[0] / (1 if a[1] in fine else 4), a[1]))
+need = {w: doubt(w) for w, n in total.items() if n > 4}
+fine = {w for w, n in need.items() if n < 50}
+keep = [(n, w) for w, n in total.items() if not BAD.match(w) and (len(w) > 1 or w in ('و' if FA else 'aI')) and len(w) < 25 and n >= need.get(w, 999)]
+keep.sort(key=lambda a: (-a[0] / (1 if a[1] in fine else 3), a[1]))
 more = [a for a in keep[MAX:] if a[1] in fine][:EXTRA]
 keep = keep[:MAX]
 name = [''] + [w for _, w in keep]
@@ -263,5 +272,5 @@ for w in ('سلام', 'خیلی', 'حالت', 'می‌خوام', 'صبح', 'خد
     i = at.get(w, 0)
     r = range(rows[i], rows[i + 1])
     print(f'[{w}] ->', ' '.join(show(name[int(pk[x]) & 0xffff]) or '.' for x in sorted(r, key=lambda x: -pc[x])[:10]))
-need = 'سلام می‌خوام نمی‌دونم می‌شه می‌کنم می‌گم کتاب‌ها بچه‌ها خونه مدرسه حجاب نماز قرآن امام دانشگاه برنامه پیام می‌خواهم می‌رود رفته‌ام شده‌اند پنج‌شنبه ممنون خداحافظ مامان بابا گوشی کیبورد واقعا لطفا'.split() if FA else "hello I don't I'm London because the".split()
-print('missing:', [show(w) for w in need if w not in at])
+must = 'سلام می‌خوام نمی‌دونم می‌شه می‌کنم می‌گم کتاب‌ها بچه‌ها خونه مدرسه حجاب نماز قرآن امام دانشگاه برنامه پیام می‌خواهم می‌رود رفته‌ام شده‌اند پنج‌شنبه ممنون خداحافظ مامان بابا گوشی کیبورد واقعا لطفا'.split() if FA else "hello I don't I'm London because the".split()
+print('missing:', [show(w) for w in must if w not in at])

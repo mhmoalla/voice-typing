@@ -22,7 +22,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: 'words-${{ matrix.lang }}', path: /tmp/new, retention-days: 7 }
       - run: |
-          cd android; mkdir /tmp/c
+          cd android; mkdir -p /tmp/c /tmp/test; cp test/real.bin /tmp/test/
           V=src/ir/moalla/voicetype
           javac -nowarn -encoding UTF-8 -d /tmp/c $V/Words.java $V/Swipe.java test/TextTest.java test/SwipeTest.java
           java -cp /tmp/c ir.moalla.voicetype.TextTest ${{ matrix.lang }} /tmp/new/${{ matrix.lang }}.test words /tmp/new
