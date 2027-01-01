@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lang: [fa, en]
+        lang: [en]
     steps:
       - uses: actions/checkout@v4
       - run: |

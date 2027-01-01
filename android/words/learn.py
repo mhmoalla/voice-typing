@@ -28,7 +28,7 @@ TOK = re.compile(f'[{L}{Z}]+|\\S') if FA else re.compile("[A-Za-z]+(?:'[A-Za-z]+
 STOP = set('.!?؟…:\n-"«»()[]')
 SKIP = set('،,؛;\'*♪')
 BAD = re.compile('^(کون(ی|م|ت|ش|و|ه|تو|شو)?|کیر.{0,3}|کس‌?(کش|شر|خل|کشا).*|کص.*|جنده.*|(ن?می‌?|همی‌?)?گا[ئی]ید.*|بگا(م|ی|د|ه)?|جاکش.*|لاشی.*|دیوث.*|حشری.*|سکس.*|پورن.*|ممه.*|شاش.*|ریدم|ریدی|برین(م|ی)?|عن|گه|گوه.?|تخمی.*|حرومزاد.*|حرامزاد.*|فاحشه.*|عوضی.*)$'
-                 if FA else "^(.*fuck.*|.*shit.*|bitch.*|cunt.*|dick(s|head)?|nigg.*|whore.*|slut.*|puss(y|ies)|cock(s|sucker.*)?|porn.*|.*asshole.*|tits?|faggot.*|sex.*|boobs?|blowjob.*|bastard.*|bullshit.*|l'.*|.*'[iI]{2}|Iike|I'.*I.*|ofthe|inthe|.*[a-z]I.*)$", re.I)
+                 if FA else "^(.*fuck.*|.*shit.*|bitch.*|cunt.*|dick(s|head)?|nigg.*|whore.*|slut.*|puss(y|ies)|cock(s|sucker.*)?|porn.*|.*asshole.*|tits?|faggot.*|sex.*|boobs?|blowjob.*|bastard.*|bullshit.*|l'.*|.*'ii|ofthe|inthe|(?-i:Iike|I'.*I.*|.*[a-z]I.*))$", re.I)
 TAIL = {'ها', 'های', 'هایی', 'هاش', 'هام', 'هات', 'هاشون', 'هامون', 'هاتون', 'هایش', 'هایم', 'هایت', 'هایشان', 'هایمان', 'هایتان', 'هاست', 'هاشان'}
 
 known, verb = {}, {}
