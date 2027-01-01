@@ -1,0 +1,32 @@
+name: Word lists
+on:
+  push:
+    branches: [words-train]
+permissions:
+  contents: read
+jobs:
+  learn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [fa, en]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install -q numpy
+          sudo rm -rf /usr/share/dotnet /opt/ghc
+          bash android/words/learn.sh ${{ matrix.lang }} /tmp/new
+          ls -l /tmp/new
+      - uses: actions/upload-artifact@v4
+        with: { name: 'words-${{ matrix.lang }}', path: /tmp/new, retention-days: 7 }
+      - run: |
+          cd android; mkdir /tmp/c
+          V=src/ir/moalla/voicetype
+          javac -nowarn -encoding UTF-8 -d /tmp/c $V/Words.java $V/Swipe.java test/TextTest.java test/SwipeTest.java
+          java -cp /tmp/c ir.moalla.voicetype.TextTest ${{ matrix.lang }} /tmp/new/${{ matrix.lang }}.test words /tmp/new
+          for d in words /tmp/new; do
+            mkdir -p /tmp/t; cp words/* /tmp/t/; cp $d/${{ matrix.lang }}.* /tmp/t/; echo "== swipe with $d"
+            java -cp /tmp/c ir.moalla.voicetype.SwipeTest /tmp/t ${{ matrix.lang }} || true
+          done
