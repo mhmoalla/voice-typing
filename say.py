@@ -3,11 +3,11 @@ import numpy as np
 from piper import PiperVoice, SynthesisConfig
 from scipy.signal import resample_poly
 os.makedirs('said')
-words = {'ersal': 'ارسال', 'ersaldot': 'ارسال.', 'ersalkon': 'ارسال کن', 'salam': 'سلام', 'bale': 'بله', 'bashe': 'باشه', 'na': 'نه', 'mersi': 'مرسی', 'hala': 'حالا', 'emsal': 'امسال', 'donbal': 'دنبال', 'parsal': 'پارسال', 'aslan': 'اصلاً', 'ersali': 'ارسالی'}
+words = {'ersaldot': 'ارسال.', 'ersal': 'ارسال', 'emsal': 'امسال.', 'parsal': 'پارسال.', 'donbal': 'دنبال.', 'darsal': 'در سال', 'sal': 'سال.', 'hala': 'حالا.', 'ersali': 'ارسالی.', 'adrs': 'آدرس.', 'kar': 'کار.', 'male': 'مال من.'}
 for f in sorted(glob.glob('*.onnx')):
     v = PiperVoice.load(f)
     for k, t in words.items():
-        for speed in (1.0, 1.4):
+        for speed in (1.0, 1.01, 1.02, 1.15, 1.16, 1.17):
             b = io.BytesIO()
             with wave.open(b, 'wb') as w:
                 v.synthesize_wav(t, w, syn_config=SynthesisConfig(length_scale=speed))
