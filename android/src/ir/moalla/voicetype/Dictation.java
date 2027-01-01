@@ -224,6 +224,8 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         typer.mark(c, mark);
     }
 
+    private boolean lag; // فقط برای آزمایش: آیا موتور هنوز از حرف‌ها عقب است؟
+
     private void tick() {
         if (state != State.LISTENING) return;
         long now = SystemClock.elapsedRealtime();
@@ -234,12 +236,14 @@ final class Dictation implements Engine.Listener, Mic.Listener {
             tell("صدایی از میکروفون نمی‌رسد. شاید برنامه‌ی دیگری (مثل تماس) آن را گرفته یا دسترسی میکروفون گوشی خاموش است.");
         }
         if (engine.behind() > 4) slow = true;
+        if (Flavor.TEST && lag != engine.behind() > 1) Log.i("VoiceType", "LAG " + ((lag = !lag) ? 1 : 0));
         host.changed();
         main.postDelayed(tick, 80);
     }
 
     private void set(State s) {
         state = s;
+        if (Flavor.TEST) Log.i("VoiceType", "STATE " + s);
         host.changed();
         if (s == State.IDLE) main.postDelayed(rest, REST_MS);
     }

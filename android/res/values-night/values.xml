@@ -1,0 +1,3 @@
+<resources>
+    <style name="Main" parent="android:Theme.DeviceDefault.NoActionBar"/>
+</resources>

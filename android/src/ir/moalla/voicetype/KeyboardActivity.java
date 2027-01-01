@@ -7,7 +7,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings.Secure;
-import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -102,7 +101,7 @@ public final class KeyboardActivity extends Page {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, ui.dp(6), 0, 0);
-            row.addView(ui.label(TextFix.persianDigits(DateUtils.getRelativeTimeSpanString(it.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()), 12, ui.faint, 0), new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(ui.label(Ui.ago(it.time), 12, ui.faint, 0), new LinearLayout.LayoutParams(0, -2, 1));
             ImageView copy = new ImageView(this);
             copy.setImageResource(R.drawable.ic_copy);
             copy.setImageTintList(ColorStateList.valueOf(ui.accentText));

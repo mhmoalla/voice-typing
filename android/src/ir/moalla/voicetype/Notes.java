@@ -213,7 +213,11 @@ final class Notes implements Engine.Reader, Models.Listener {
         n.state = why == null ? Note.DONE : Note.FAILED;
         if (why != null) { Log.w("VoiceType", "sound " + why); n.why = "این فایل را نتوانستم بخوانم."; }
         save(n);
-        if (Flavor.TEST) Log.i("VoiceType", "SOUND [" + n.text().replace('\n', ' ') + "] seconds " + n.seconds + " parts " + n.parts.size());
+        if (Flavor.TEST) {
+            String t = n.text().replace('\n', ' ');
+            Log.i("VoiceType", "LENGTH " + t.length() + " parts " + n.parts.size());
+            Log.i("VoiceType", "SOUND [" + t.substring(0, Math.min(1500, t.length())) + "]");
+        }
         if (!watched()) WorkService.done(context, n);
         pump();
         tell(n);

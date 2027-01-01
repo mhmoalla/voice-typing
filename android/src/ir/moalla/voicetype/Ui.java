@@ -124,5 +124,12 @@ final class Ui {
 
     static void tap(View v) { if (Settings.vibrate()) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); }
 
+    /** چند وقت پیش؛ همیشه فارسی، حتی اگر زبان گوشی چیز دیگری باشد. */
+    static String ago(long time) {
+        long m = Math.max(0, System.currentTimeMillis() - time) / 60000;
+        String s = m < 1 ? "همین حالا" : m < 60 ? m + " دقیقه پیش" : m < 24 * 60 ? m / 60 + " ساعت پیش" : m < 30 * 24 * 60 ? m / (24 * 60) + " روز پیش" : m / (30 * 24 * 60) + " ماه پیش";
+        return TextFix.persianDigits(s);
+    }
+
     static String time(int seconds) { return TextFix.persianDigits(seconds / 60 + ":" + (seconds % 60 < 10 ? "0" : "") + seconds % 60); }
 }

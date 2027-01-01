@@ -16,7 +16,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings.Secure;
 import android.text.TextUtils;
-import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodInfo;
@@ -59,7 +58,7 @@ public final class MainActivity extends Page implements Models.Listener, Notes.L
     // برگشتن از پنجره‌ی انتخاب کیبورد، صفحه را از نو باز نمی‌کند و فقط فوکوس برمی‌گردد
     @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on) refresh(); }
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { running = false; refresh(); }
-    @Override protected void onStart() { super.onStart(); Models.listen(this); Notes.get(this).listen(this); }
+    @Override protected void onStart() { super.onStart(); Models.listen(this); Notes.get(this).listen(this); WorkService.seen(this); }
     @Override protected void onStop() { Models.forget(this); Notes.get(this).forget(this); super.onStop(); }
     @Override public void modelsChanged() { refresh(); }
     @Override public void notesChanged(Note n) { showList(); }
@@ -118,7 +117,7 @@ public final class MainActivity extends Page implements Models.Listener, Notes.L
             t.setMaxLines(2);
             t.setEllipsize(TextUtils.TruncateAt.END);
             c.addView(t);
-            about = TextFix.persianDigits(DateUtils.getRelativeTimeSpanString(n.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()) + (n.seconds >= 1 ? "  •  " + Note.clock(n.seconds) : "");
+            about = Ui.ago(n.time) + (n.seconds >= 1 ? "  •  " + Note.clock(n.seconds) : "");
         }
         c.addView(ui.label(about, 13, n.state == Note.FAILED ? ui.red : n.state == Note.DONE ? ui.faint : ui.accentText, n.state == Note.DONE ? 0 : 1));
         return c;

@@ -419,11 +419,12 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
     private View gap;
 
     private void where() {
-        if (Flavor.TEST) mic.postDelayed(() -> {
+        // بار دوم وقتی است که جای پنجره، بالای دکمه‌های خود گوشی، قطعی شده
+        if (Flavor.TEST) for (int wait : new int[]{700, 2200}) mic.postDelayed(() -> {
             int[] at = new int[2];
             mic.getLocationOnScreen(at);
             Log.i("VoiceType", "MICBAR " + (at[0] + mic.getWidth() - ui.dp(MicBar.WIDE) / 2) + " " + (at[1] + mic.getHeight() / 2));
-        }, 700);
+        }, wait);
     }
 
     private View tool(int icon, String name, View.OnClickListener go) {

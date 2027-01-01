@@ -44,6 +44,9 @@ public final class WorkService extends Service {
         manager(c).notify(READY, b.build());
     }
 
+    /** کاربر خودش به برنامه برگشت؛ خبرِ «آماده است» دیگر لازم نیست. */
+    static void seen(Context c) { manager(c).cancel(READY); }
+
     @Override public int onStartCommand(Intent i, int flags, int id) {
         channel(this);
         Note n = Notes.get(this).working();

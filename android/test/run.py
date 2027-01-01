@@ -100,7 +100,9 @@ def host(mode, extra=''):
     adb('logcat', '-c')
     sh(f'am start -W -n test.host/.HostActivity --es mode {mode} {extra}')
     time.sleep(2)
-    sh(f'input tap {W // 3} {int(H * (0.3 if mode == "web" else 0.92))}')
+    # اگر کیبورد خودش باز شده، این لمس به جای کادر به یکی از کلیدهایش می‌خورد
+    if last(r'MICBAR (.*)') is None:
+        sh(f'input tap {W // 3} {int(H * (0.3 if mode == "web" else 0.92))}')
 
 
 def bubble():
@@ -118,6 +120,10 @@ def stop():
     p = last(r'BUBBLE (\d+ \d+)')
     if p:
         tap(p)
+        time.sleep(1)
+        end = time.time() + 150
+        while last(r'STATE (\w+)') not in (None, 'IDLE') and time.time() < end:
+            time.sleep(0.5)
     time.sleep(3)
 
 
@@ -125,7 +131,7 @@ def settle(quiet=5, most=150):
     wait('SPEECH END', 90)
     end, old, since = time.time() + most, None, time.time()
     while time.time() < end:
-        now = log().count('TEXT [')
+        now = log().count('TEXT ['), last(r'LAG (\d)') == '1' and time.time()  # تا موتور عقب است، آرام نشده
         if now != old:
             old, since = now, time.time()
         elif time.time() - since > quiet:
@@ -289,7 +295,7 @@ def drag(k, word):
 
 
 def mic():
-    time.sleep(1.5)
+    time.sleep(3)
     return last(r'MICBAR (\d+ \d+)') or wait(r'MICBAR (\d+ \d+)', 15)
 
 
@@ -477,8 +483,9 @@ def more_part():
     with open(f'{SPEECH}/long.txt', encoding='utf-8') as f:
         whole = f.read() * 8
     t = last(r'SOUND \[(.*)\]') or wait(r'SOUND \[(.*)\]', 1500 if SLOW else 240)
-    e, parts = errors(whole, t or ''), last(r'SOUND .*parts (\d+)')
-    ok('long file to text', e < LIMIT and 6 <= int(parts or 0) <= 20, f'{e:.2f} parts {parts}')
+    size, parts = map(int, (re.findall(r'LENGTH (\d+) parts (\d+)', log()) or [(0, 0)])[-1])
+    e = errors(whole[:len(t or '')], t or '')
+    ok('long file to text', e < LIMIT and 6 <= parts <= 20 and .85 < size / len(whole) < 1.15, f'{e:.2f} parts {parts} length {size} of {len(whole)}')
     sh(f'am start -W -n {PKG}/.MainActivity')
     time.sleep(2)
     shot('more-13c-home')
@@ -647,7 +654,7 @@ def keyboard_part():
     speech('send')
     host('chat')
     m = wait(r'MICBAR (\d+ \d+)', 15)
-    time.sleep(1.5)
+    time.sleep(3)
     tap(last(r'MICBAR (\d+ \d+)') or m)
     s = wait(r'SENT \[(.*)\]', 120 if SLOW else 30)
     ok('"tamam" sends (keyboard)', bool(s) and 'تمام' not in s and len(s) > 10, str(s))

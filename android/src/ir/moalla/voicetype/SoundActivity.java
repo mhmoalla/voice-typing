@@ -88,6 +88,7 @@ public final class SoundActivity extends Page implements Models.Listener, Notes.
         if (n == null) return;
         Models.listen(this);
         Notes.get(this).listen(this);
+        WorkService.seen(this);
         notesChanged(n);
     }
 
@@ -157,7 +158,7 @@ public final class SoundActivity extends Page implements Models.Listener, Notes.
             box.addView(row, gap(12));
         }
         text = card();
-        if (some || n.state == Note.WORKING) box.addView(text, gap(12));
+        box.addView(text, gap(12));
         fill();
         if (!over) {
             TextView stop = link("توقف", v -> Notes.get(this).cancel(n));
@@ -203,6 +204,7 @@ public final class SoundActivity extends Page implements Models.Listener, Notes.
     /** تکه‌های متن؛ تا کار تمام نشده فقط خواندنی است. */
     private void fill() {
         boolean write = n.state == Note.DONE || n.state == Note.FAILED;
+        text.setVisibility(n.parts.isEmpty() ? View.GONE : View.VISIBLE);
         timed = n.seconds > 40 || n.parts.size() > 1;
         for (int i = 0; i < n.parts.size(); i++) {
             Note.Part p = n.parts.get(i);
