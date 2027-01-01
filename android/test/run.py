@@ -423,6 +423,38 @@ def more_part():
     time.sleep(1)
     ok('sliding from erase takes words', text().strip() in ('یک دو', 'یک'), f'[{text()}]')
 
+    host('chat', '--es text سلام\\ 😀\\ 😀')
+    k = keys()
+    sh('; '.join(f'input motionevent {a} {int(k["#2"][0] - d * n)} {k["#2"][1]}' for a, n in (('DOWN', 0), ('MOVE', 15), ('MOVE', 32), ('UP', 32))) if sdk >= 31 else 'input tap %d %d; sleep 0.3; input tap %d %d; sleep 0.3; input tap %d %d' % (k['#2'] * 3))
+    time.sleep(1)
+    ok('emoji goes whole', text().strip() == 'سلام', ascii(text()))
+
+    # ۶ب. علامت بعد از پیشنهاد می‌چسبد و فاصله بعد از آن می‌آید
+    host('chat')
+    k = keys()
+    types(k, 'سلا')
+    if touch('سلام'):
+        time.sleep(1)
+        tap('%d %d' % k['،'])
+        time.sleep(1)
+        ok('space moves after the mark', text() == 'سلام، ', f'[{text()}]')
+    else:
+        ok('suggestion can be picked', False, str(last(r'IDEAS (.*)')))
+
+    # ۶ج. املای هم‌صدا درست می‌شود، نام کاربری دست نمی‌خورد
+    host('chat')
+    k = keys()
+    types(k, 'حظور')
+    tap('%d %d' % k['#8'])
+    time.sleep(1)
+    ok('spelling by sound is fixed', text() == 'حضور ', f'[{text()}]')
+    host('chat', '--es text @')
+    k = keys()
+    types(k, 'ممنن')
+    tap('%d %d' % k['#8'])
+    time.sleep(1)
+    ok('names after @ stay', text() == '@ممنن ', f'[{text()}]')
+
     # ۷. اعراب
     host('chat')
     k = keys()
@@ -669,6 +701,11 @@ def keyboard_part():
     types(k, 'hello')
     shot('keyboard-8-english')
     ok('english, first letter big', text() == 'Hello', f'[{text()}]')
+    tap('%d %d' % k['#8'])
+    types(k, 'im')
+    tap('%d %d' % k['#8'])
+    time.sleep(1)
+    ok("im becomes I'm", text() == "Hello I'm ", f'[{text()}]')
     tap('%d %d' % k['#4'])
     time.sleep(1)
 

@@ -21,10 +21,15 @@ import java.util.Map;
 final class Words {
     static final String PERSIAN = "ضصثقفغعهخحجشسیبلاتنمکگظطژزرذدپوچ", ENGLISH = "qwertyuiopasdfghjklzxcvbnm";
     /** سهمِ جمله در سوایپ و پاداشِ کلمه‌ی بلندتر؛ با سوایپ‌های واقعی تنظیم شده‌اند (test/SwipeTest.java). */
-    static float sentence = 0.6f, longer = 0.6f;
+    static float sentence = 0.9f, longer = 1.2f;
+    static float vowel = 3, alike = 3;
     static float trust = -15.5f, rare = -12f, sure = 2.5f;
     /** کلمه‌ی پیش از مکان‌نما: START شروع جمله است و UNKNOWN چیزی که در واژه‌نامه نیست. */
     static final int START = 0, UNKNOWN = -1;
+
+    /** فحش‌های انگلیسی: نوشته و کشیده می‌شوند، ولی تا کاربر خودش ننوشته بی‌مقدمه پیشنهاد نمی‌شوند و هیچ کلمه‌ای خودبه‌خود به آن‌ها عوض نمی‌شود. */
+    private static final java.util.regex.Pattern RUDE = java.util.regex.Pattern.compile(
+        "(.*fuck.*|(bull|horse|dip|ape|bat|chicken)?shit.*|bitch.*|cunts?|dick(s|heads?)?|whor(e|es|ing)|slut.*|puss(y|ies)|cocks?|cocksuck.*|porn.*|.*asshole.*|dumbass(es)?|tits?|titties|sex|sexy|boobs?|blowjobs?|bastards?)('s)?", java.util.regex.Pattern.CASE_INSENSITIVE);
 
     private static final int SPARE = 4000, LONGEST = 30;
     /** شروعِ کلمه‌ای که از این نامحتمل‌تر شود دنبال نمی‌شود. */
@@ -40,6 +45,9 @@ final class Words {
     private final float[] now;
     /** شماره‌ی کلیدهای هر کلمه، بی تکرارِ پشت سر هم. */
     private final byte[][] keys;
+    /** دو حرفِ اول و اندازه‌ی هر کلمه؛ بیشترِ کلمه‌ها با همین کنار می‌روند و خودشان خوانده نمی‌شوند. */
+    private final int[] head;
+    private final byte[] size;
     /** کلمه‌هایی که می‌شود کشید، به ترتیبِ کلیدهایشان؛ و این‌که هر کدام چند کلیدِ اولش با قبلی یکی است. */
     private int[] order;
     private byte[] same;
@@ -86,6 +94,8 @@ final class Words {
         weight = new float[text.length];
         now = new float[text.length];
         keys = new byte[text.length][];
+        head = new int[text.length];
+        size = new byte[text.length];
         text[0] = plain[0] = "";
         for (String l : lines) {
             int tab = l.indexOf('\t');
@@ -115,6 +125,9 @@ final class Words {
         int i = count++;
         text[i] = w;
         plain[i] = plain(w);
+        head[i] = head(plain[i]);
+        size[i] = (byte) Math.min(127, plain[i].length());
+        readyA = -9;
         weight[i] = p;
         keys[i] = code(w);
         index.put(w, i);
@@ -129,6 +142,11 @@ final class Words {
         same[lo] = lo == 0 ? 0 : same(keys[order[lo - 1]], keys[i]);
         if (lo + 1 < ordered) same[lo + 1] = same(keys[i], keys[order[lo + 1]]);
     }
+
+    private static int head(String s) { return s.isEmpty() ? 0 : s.charAt(0) << 16 | (s.length() > 1 ? s.charAt(1) : 0); }
+
+    /** شاید با یک غلط به این کلمه برسیم؛ اگر دو حرفِ اولِ هیچ‌کدام به هم نخورد، نه. */
+    private static boolean maybe(int a, int b) { return a >>> 16 == b >>> 16 || (a & 0xffff) == (b & 0xffff) || a >>> 16 == (b & 0xffff) || (a & 0xffff) == b >>> 16; }
 
     private boolean drawn(int i) { return keys[i] != null && keys[i].length > 1 && keys[i].length <= LONGEST; }
 
@@ -156,6 +174,8 @@ final class Words {
 
     /** کلمه‌ای که در واژه‌نامه نیست اضافه می‌شود. */
     private void add(String w, float p) { if (w.length() > 1 && count < text.length && !index.containsKey(w) && code(w) != null) put(w, p); }
+
+    private boolean rude(int i) { return letters == ENGLISH && !mine.containsKey(text[i]) && RUDE.matcher(text[i]).matches(); }
 
     int size() { return count - 1; }
     /** این کلمه، با هر نیم‌فاصله‌ای، در واژه‌نامه هست؟ */
@@ -204,8 +224,13 @@ final class Words {
         return i == null ? UNKNOWN : i;
     }
 
+    private int readyA = -9, readyB = -9;
+
     /** احتمال هر کلمه بعد از این دو کلمه. */
     private void prepare(int a, int b) {
+        if (a == readyA && b == readyB) return; // برای هر حرف از نو حساب نمی‌شود
+        readyA = a;
+        readyB = b;
         boolean known = b >= 0 && b < rows.length - 1;
         float miss = known ? MISS : 0;
         for (int i = 1; i < count; i++) now[i] = weight[i] + miss;
@@ -236,7 +261,7 @@ final class Words {
         prepare(a, b);
         int[] best = new int[want];
         for (int i = 1; i < count; i++) {
-            if (now[i] < -9 || best[want - 1] > 0 && now[i] <= now[best[want - 1]]) continue;
+            if (now[i] < -9 || best[want - 1] > 0 && now[i] <= now[best[want - 1]] || rude(i)) continue;
             int at = want - 1;
             while (at > 0 && (best[at - 1] == 0 || now[best[at - 1]] < now[i])) { best[at] = best[at - 1]; at--; }
             best[at] = i;
@@ -274,6 +299,7 @@ final class Words {
         String s = i == null ? w : text[i];
         int n = plus(s);
         mineTotal++;
+        readyA = -9;
         if (i == null && sure && n < 2) mine.put(s, n = 2); // وگرنه بعد از بسته شدنِ کیبورد فراموش می‌شد
         if (i == null && (sure || n >= 2)) add(s, -11f);
         int b = context(before)[1];
@@ -321,6 +347,7 @@ final class Words {
     }
 
     synchronized void load(String saved) {
+        readyA = -9;
         for (String l : saved.split("\n")) {
             int tab = l.indexOf('\t');
             if (tab < 1) continue;
@@ -452,16 +479,18 @@ final class Words {
         float[] score = new float[want];
         Arrays.fill(best, -1);
         Arrays.fill(score, -FAR);
+        int h = head(p);
         for (int i = 1; i < count; i++) {
-            String q = plain[i];
-            int more = q.length() - n;
             float s = now[i];
-            if (more < -1 || s + 3 <= score[want - 1]) continue;
+            int more = size[i] - n;
+            // کلمه‌ای که دو حرفِ اولش فرق دارد دست‌کم یک غلط دارد، پس فقط اگر خیلی رایج باشد به جمعِ بهترین‌ها می‌رسد
+            if (more < -1 || s + (n < 3 || head[i] == h ? 3 : -2.5f) <= score[want - 1] || (n < 3 ? head[i] >>> 16 != h >>> 16 : !maybe(h, head[i]))) continue;
+            String q = plain[i];
             if (more >= 0 && q.startsWith(p)) s += more == 0 ? 3 : -0.2f * more;
             else if (n >= 3 && more <= 1 && near(p, q, q.length())) s -= slip(p, q);
             else if (n >= 4 && more > 0 && q.charAt(0) == p.charAt(0) && near(p, q, n)) s -= 7 + 0.2f * more;
             else continue;
-            if (s <= score[want - 1]) continue;
+            if (s <= score[want - 1] || rude(i) && (n < 3 || !q.startsWith(p))) continue;
             int at = want - 1;
             while (at > 0 && score[at - 1] < s) { score[at] = score[at - 1]; best[at] = best[at - 1]; at--; }
             score[at] = s;
@@ -472,9 +501,23 @@ final class Words {
         return l;
     }
 
+    /** کوتاه‌شده‌های انگلیسی که آپاستروفشان جا افتاده. آن‌هایی که خودشان کلمه‌اند (its, well, ill) این‌جا نیستند. */
+    private static final HashMap<String, String> SHORT = new HashMap<>();
+    static {
+        SHORT.put("i", "I");
+        for (String s : ("I'm I've don't can't won't didn't doesn't isn't aren't wasn't weren't haven't hasn't hadn't couldn't shouldn't wouldn't mustn't ain't that's what's here's there's where's who's how's "
+            + "you're you've you'll you'd they're they've they'll they'd we've he's she's it'll it'd that'll that'd who'll y'all").split(" ")) SHORT.put(plain(s), s);
+        // غلط‌های املاییِ رایج، و کوتاه‌نوشته‌هایی که نباید دست بخورند
+        for (String s : ("wierd weird,tommorow tomorrow,tommorrow tomorrow,tomorow tomorrow,alot a lot,definately definitely,seperate separate,untill until,occured occurred,beleive believe,freind friend,"
+            + "goverment government,thx thx,pls pls,plz plz,btw btw,idk idk,tbh tbh,brb brb,imo imo,lol lol").split(",")) { int i = s.indexOf(' '); SHORT.put(s.substring(0, i), s.substring(i + 1)); }
+    }
+
     /** اگر کلمه‌ای که تمام شده غلط تایپی به نظر برسد، درستش را می‌گوید؛ وگرنه null. */
     synchronized String fix(String typed, int[] context) {
         if (marked(typed)) return null; // کسی که اعراب می‌گذارد می‌داند چه می‌نویسد
+        if (typed.length() > 1 && typed.charAt(1) >= 'A' && typed.charAt(1) <= 'Z') return null; // NASA
+        String whole = letters == ENGLISH ? SHORT.get(typed.toLowerCase(java.util.Locale.ENGLISH)) : null;
+        if (whole != null) { Integer n = mine.get(typed); return n != null && n > 1 || whole.equals(typed) ? null : whole; }
         Integer same = index.get(typed);
         if (same != null && !text[same].equals(typed)) return text[same]; // «میخوام» ← «می‌خوام»
         if (same == null) same = index.get(typed.toLowerCase(java.util.Locale.ENGLISH));
@@ -485,10 +528,11 @@ final class Words {
         if (n != null && n > 1 || code(typed) == null) return null;
         prepare(context[0], context[1]);
         float top = same == null ? trust : Math.max(trust, now[same] + sure), second = -FAR;
-        int best = -1;
+        int best = -1, h = head(p), n2 = p.length();
         for (int i = 1; i < count; i++) {
-            if (now[i] <= second || same != null && i == same || Math.abs(plain[i].length() - p.length()) > 1 || !near(p, plain[i], plain[i].length())) continue;
+            if (now[i] <= second || same != null && i == same || size[i] - n2 > 1 || n2 - size[i] > 1 || !maybe(h, head[i]) || !near(p, plain[i], plain[i].length())) continue;
             float s = now[i] - slip(p, plain[i]);
+            if (s > second && rude(i)) continue;
             if (s > top) { second = top; top = s; best = i; } else if (s > second) second = s;
         }
         return best < 0 || top - second < 1.2f && second > trust ? null : text[best];
@@ -574,7 +618,9 @@ final class Words {
         if (i + 1 < p.length() && p.charAt(i + 1) != q.charAt(i + 1)) return 4f; // جابه‌جا
         int a = letters.indexOf(p.charAt(i)), b = letters.indexOf(q.charAt(i));
         if (a < 0 || b < 0) return 7.5f;
-        return (far(keyX[a] - keyX[b], keyY[a] - keyY[b]) < 2.3f ? 3.5f : 7.5f) + (i == 0 ? 1.5f : 0);
+        // غلط املایی: «حظور» به‌جای «حضور»، definately به‌جای definitely
+        float sound = letters == ENGLISH ? ("aeiou".indexOf(p.charAt(i)) >= 0 && "aeiou".indexOf(q.charAt(i)) >= 0 ? vowel : 7.5f) : swap(p.charAt(i), q.charAt(i)) < 0.5f ? alike : 7.5f;
+        return Math.min(far(keyX[a] - keyX[b], keyY[a] - keyY[b]) < 2.3f ? 3.5f : 7.5f, sound) + (i == 0 && sound > 7 ? 1.5f : 0);
     }
 
     /** a و m حرفِ اول b با یک حرفِ عوضی، جاافتاده، اضافه یا جابه‌جا یکی می‌شوند. */

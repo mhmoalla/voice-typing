@@ -69,8 +69,13 @@ final class Keys extends View {
     private boolean swiping;
     /** ۰: کوچک، ۱: یک حرف بزرگ، ۲: قفل. */
     private int shift;
+    private int held;
     private final Runnable repeat = new Runnable() {
-        @Override public void run() { host.key(Board.ERASE); main.postDelayed(this, 55); }
+        @Override public void run() {
+            // بعد از حدود یک ثانیه و نیم، کلمه‌به‌کلمه
+            if (++held <= 22) host.key(Board.ERASE); else host.eraseWord(false);
+            main.postDelayed(this, held < 22 ? 55 : 190);
+        }
     };
 
     Keys(Context c, Ui ui, Host host, int rowHeight) {
@@ -328,7 +333,7 @@ final class Keys extends View {
         point(f, x, y, time);
         fingers.put(id, f);
         Ui.tap(this);
-        if (f.key.code == Board.ERASE) { f.done = true; host.key(Board.ERASE); main.postDelayed(repeat, 380); }
+        if (f.key.code == Board.ERASE) { f.done = true; held = 0; host.key(Board.ERASE); main.postDelayed(repeat, 380); }
         else if (f.key.code == Board.SPACE) main.postDelayed(() -> {
             if (f.done || f.moved || fingers.indexOfValue(f) < 0) return;
             Ui.tap(this);

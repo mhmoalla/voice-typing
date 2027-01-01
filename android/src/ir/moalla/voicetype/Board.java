@@ -60,7 +60,7 @@ final class Board {
             b.add(row("$ € £ ﷼ = { } \\ … –"));
             b.add(row(persian ? "% ٫ [ ] < > —" : "٪ © [ ] < > —"));
         } else {
-            b.add(row(persian ? "۱ ۲ ۳ ۴ ۵ ۶ ۷ ۸ ۹ ۰" : "1 2 3 4 5 6 7 8 9 0"));
+            b.add(row(persian ? "۱:1 ۲:2 ۳:3 ۴:4 ۵:5 ۶:6 ۷:7 ۸:8 ۹:9 ۰:0" : "1 2 3 4 5 6 7 8 9 0"));
             b.add(row(persian ? "@ # ٪ & - + ( ) / _" : "@ # % & - + ( ) / _"));
             b.add(row(persian ? "* « » : ؛ ! ؟" : "* \" ' : ; ! ?"));
         }

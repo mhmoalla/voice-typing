@@ -176,7 +176,7 @@ public final class SwipeTest {
         System.out.printf("REAL en swipes (%d): first %.1f%%  in three %.1f%%  %.2f ms each, %.1f%% not in the word list; without the sentence: %.1f%% %.1f%%%n", all.size(), r[0], r[1], r[2], r[3], q[0], q[1]);
         return r[0] >= REAL;
     }
-    private static final float REAL = 58;
+    private static final float REAL = 72;
 
     private static float[] real(Words w, float[][] k, List<Real> all, boolean sentence) {
         int first = 0, three = 0, no = 0;
