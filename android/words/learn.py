@@ -68,6 +68,9 @@ if FA:
 
 if not FA:
     known = {w.lower(): w for w in lexicon}
+    for w in '''dumbass dumbasses badass badasses dickhead dickheads shithole shitholes batshit dipshit dipshits fuckup fuckups fuckhead fuckheads
+                clusterfuck motherfuckin douchebag douchebags stfu lmao lmfao ffs'''.split():  # در فهرستِ اندروید نیستند
+        known[w] = w
 ENDS = TAIL | {'ام', 'ای', 'اند', 'ایم', 'اید', 'تر', 'ترین', 'تری', 'اش', 'ات', 'شان', 'تان', 'مان', 'شون', 'تون', 'مون'}
 
 

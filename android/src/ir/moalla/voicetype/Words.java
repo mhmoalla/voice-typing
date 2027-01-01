@@ -28,7 +28,7 @@ final class Words {
 
     /** فحش‌های انگلیسی: نوشته و کشیده می‌شوند، ولی تا کاربر خودش ننوشته بی‌مقدمه پیشنهاد نمی‌شوند و هیچ کلمه‌ای خودبه‌خود به آن‌ها عوض نمی‌شود. */
     private static final java.util.regex.Pattern RUDE = java.util.regex.Pattern.compile(
-        "(.*fuck.*|(bull|horse|dip|ape|bat|chicken)?shit.*|bitch.*|cunts?|dick(s|heads?)?|whor(e|es|ing)|slut.*|puss(y|ies)|cocks?|cocksuck.*|porn.*|.*asshole.*|tits?|titties|sex|sexy|boobs?|blowjobs?|bastards?)('s)?", java.util.regex.Pattern.CASE_INSENSITIVE);
+        "(.*fuck.*|(bull|horse|dip|ape|bat|chicken)?shit.*|bitch.*|cunts?|dick(s|heads?)?|whor(e|es|ing)|slut.*|puss(y|ies)|cocks?|cocksuck.*|porn.*|.*asshole.*|dumbass(es)?|tits?|titties|sex|sexy|boobs?|blowjobs?|bastards?)('s)?", java.util.regex.Pattern.CASE_INSENSITIVE);
 
     private static final int SPARE = 4000, LONGEST = 30;
     /** شروعِ کلمه‌ای که از این نامحتمل‌تر شود دنبال نمی‌شود. */
