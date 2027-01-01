@@ -412,6 +412,9 @@ final class Keys extends View {
     private final class Over extends View {
         Over(Context c) { super(c); }
 
+        /** تا بقیه‌ی کیبورد اندازه نگرفته جایی نمی‌خواهد؛ وگرنه کیبورد کلِ صفحه را می‌گیرد. */
+        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getMode(h) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(h) : 0); }
+
         @Override public boolean onTouchEvent(MotionEvent e) { return false; }
 
         /** ردِ انگشت؛ هر چه عقب‌تر، باریک‌تر و کم‌رنگ‌تر. */
