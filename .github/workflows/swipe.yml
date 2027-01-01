@@ -1,0 +1,48 @@
+name: Swipe training
+on:
+  push:
+    branches: [swipe-train]
+permissions:
+  contents: read
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install -q numpy
+          cd android/swipe; mkdir d
+          U=https://huggingface.co/datasets/futo-org/swipe.futo.org/resolve/d71bf5fd7f45b3e7c2ed2d76a21b0dbd3b4ba566
+          curl -fsSL --retry 5 $U/dev.jsonl | python prep.py d/dev.npz 60000
+          curl -fsSL --retry 5 $U/train.jsonl | python prep.py d/train1.npz
+          for i in 2 3 4; do curl -fsSL --retry 5 $U/swipe-$i/swipe$i.jsonl | python prep.py d/train-more$i.npz; done
+          mkdir l; for n in azerty clearflow dvorak german kasroz lithuanian_qwerty qwertz shavian spanish toki_pona qwerty; do curl -fsSL $U/swipe-5/layouts/$n.json -o l/$n.json; done
+          curl -fsSL --retry 5 $U/swipe-5/swipe5.jsonl -o /tmp/s5.jsonl
+          python other.py layouts /tmp/s5.jsonl l d/layouts.npz
+          curl -fsSL --retry 5 $U/test.jsonl | head -40000 > /tmp/test.jsonl || true
+          python other.py java /tmp/test.jsonl d/real.bin 4000
+          ls -l d
+      - uses: actions/upload-artifact@v4
+        with: { name: swipes, path: android/swipe/d, retention-days: 7 }
+  train:
+    needs: data
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { width: 128, minutes: 6, name: quick }
+          - { width: 128, minutes: 320, name: full }
+          - { width: 96, minutes: 320, name: small }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: swipes, path: d }
+      - run: |
+          pip install -q numpy
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          mkdir o
+          python android/swipe/train.py d o ${{ matrix.minutes }} ${{ matrix.width }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'net-${{ matrix.name }}', path: o, retention-days: 7 }
