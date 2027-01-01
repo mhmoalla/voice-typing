@@ -32,8 +32,18 @@ def shot(name):
         f.write(png)
 
 
+marks = 0
+
+
+def clear():
+    """از این‌جا به بعد. پاک کردنِ خودِ گزارش روی بعضی اندرویدها همیشه کار نمی‌کند، پس نشانه هم گذاشته می‌شود."""
+    global marks
+    marks += 1
+    sh(f'logcat -c; log -t VoiceType MARK{marks}END')
+
+
 def log():
-    return adb('logcat', '-d', '-v', 'raw', '-s', 'VoiceType:*', 'HOST:*')
+    return adb('logcat', '-d', '-v', 'raw', '-s', 'VoiceType:*', 'HOST:*').split(f'MARK{marks}END')[-1]
 
 
 def last(pattern):
@@ -97,11 +107,11 @@ W, H = map(int, re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1])
 def host(mode, extra=''):
     sh('am force-stop test.host')
     time.sleep(1.5)
-    adb('logcat', '-c')
+    clear()
     sh(f'am start -W -n test.host/.HostActivity --es mode {mode} {extra}')
     time.sleep(2)
     # اگر کیبورد خودش باز شده، این لمس به جای کادر به یکی از کلیدهایش می‌خورد
-    if last(r'MICBAR (.*)') is None:
+    if 'mInputShown=true' not in sh('dumpsys input_method'):
         sh(f'input tap {W // 3} {int(H * (0.3 if mode == "web" else 0.92))}')
 
 
@@ -119,7 +129,8 @@ def tap(p):
 def stop():
     p = last(r'BUBBLE (\d+ \d+)')
     if p:
-        tap(p)
+        if last(r'STATE (\w+)') == 'LISTENING':  # شاید از سکوت خودش تمام کرده باشد
+            tap(p)
         time.sleep(1)
         end = time.time() + 150
         while last(r'STATE (\w+)') not in (None, 'IDLE') and time.time() < end:
@@ -248,14 +259,24 @@ def front():
     return re.findall(r'(?:topResumedActivity|mResumedActivity)[^\n]*', sh('dumpsys activity activities'))[:1]
 
 
+BOUNDS = r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+
+
 def press(name, kind='text'):
     """دکمه‌ای را از روی نوشته‌اش پیدا می‌کند و می‌زند."""
-    sh('uiautomator dump /sdcard/ui.xml')
-    m = re.search(r'' + kind + '="' + name + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh('cat /sdcard/ui.xml'))
-    if m:
-        x1, y1, x2, y2 = map(int, m.groups())
-        tap(f'{(x1 + x2) // 2} {(y1 + y2) // 2}')
-    return bool(m)
+    for _ in range(4):
+        sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml')
+        ui = sh('cat /sdcard/ui.xml')
+        # پیامِ «لانچر جواب نمی‌دهد»ِ خود شبیه‌ساز گاهی روی برنامه می‌افتد
+        stuck = "isn't responding" in ui or 'isn&apos;t responding' in ui
+        m = re.search('text="(Close app)' + BOUNDS, ui) if stuck else re.search(kind + '="(' + name + ')' + BOUNDS, ui)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups()[1:])
+            tap(f'{(x1 + x2) // 2} {(y1 + y2) // 2}')
+            if not stuck:
+                return True
+        time.sleep(1.5)
+    return False
 
 
 def touch(name):
@@ -472,7 +493,8 @@ def more_part():
     adb('push', f'{SPEECH}/hour.ogg', '/data/local/tmp/hour.ogg', check=True)
     sh(f'chmod 644 /data/local/tmp/hour.ogg; run-as {PKG} cp /data/local/tmp/hour.ogg files/hour.ogg')
     speech('short')
-    sh(f'logcat -c; am start -n {PKG}/.SoundActivity -d file:///data/data/{PKG}/files/hour.ogg')
+    clear()
+    sh(f'am start -n {PKG}/.SoundActivity -d file:///data/data/{PKG}/files/hour.ogg')
     time.sleep(2)
     shot('more-13b-working')
     host('chat')
