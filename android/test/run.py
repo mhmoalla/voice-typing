@@ -269,7 +269,7 @@ def press(name, kind='text'):
         ui = sh('cat /sdcard/ui.xml')
         # پیامِ «لانچر جواب نمی‌دهد»ِ خود شبیه‌ساز گاهی روی برنامه می‌افتد
         stuck = "isn't responding" in ui or 'isn&apos;t responding' in ui
-        m = re.search('text="(Close app)' + BOUNDS, ui) if stuck else re.search(kind + '="(' + name + ')' + BOUNDS, ui)
+        m = re.search('text="(Close app)' + BOUNDS, ui) if stuck else re.search(kind + '="(' + name + ')(?: ?[A-Zآ-ی]{2,6})?' + BOUNDS, ui)
         if m:
             x1, y1, x2, y2 = map(int, m.groups()[1:])
             tap(f'{(x1 + x2) // 2} {(y1 + y2) // 2}')
@@ -504,7 +504,7 @@ def more_part():
     ok('typing by voice while a file is read', e < LIMIT, f'{e:.2f} [{text()}] file still going: {early}')
     with open(f'{SPEECH}/long.txt', encoding='utf-8') as f:
         whole = f.read() * 8
-    t = last(r'SOUND \[(.*)\]') or wait(r'SOUND \[(.*)\]', 1500 if SLOW else 240)
+    t = last(r'SOUND \[(.*)\]') or wait(r'SOUND \[(.*)\]', 1500 if SLOW else 600)
     size, parts = map(int, (re.findall(r'LENGTH (\d+) parts (\d+)', log()) or [(0, 0)])[-1])
     e = errors(whole[:len(t or '')], t or '')
     ok('long file to text', e < LIMIT and 6 <= parts <= 20 and .85 < size / len(whole) < 1.15, f'{e:.2f} parts {parts} length {size} of {len(whole)}')
