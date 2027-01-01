@@ -7,6 +7,7 @@ import sys
 import time
 
 APK, HOST, SPEECH, OUT, PART = sys.argv[1:6]
+MODELS = os.path.join(os.path.dirname(APK), 'models')
 PKG = 'ir.moalla.voicetype'
 LIMIT = 0.25  # گوینده مصنوعی است، پس کمی خطا طبیعی است
 os.makedirs(OUT, exist_ok=True)
@@ -82,6 +83,14 @@ def speech(name):
         return f.read()
 
 
+def models(*names):
+    """مدل‌ها برای آزمایش‌ها آماده در گوشی گذاشته می‌شوند؛ دانلودِ خود برنامه جدا آزمایش می‌شود."""
+    sh(f'run-as {PKG} mkdir -p files/models')
+    for n in names:
+        adb('push', f'{MODELS}/{n}', f'/data/local/tmp/{n}', check=True)
+        sh(f'chmod 644 /data/local/tmp/{n}; run-as {PKG} cp /data/local/tmp/{n} files/models/{n}; rm /data/local/tmp/{n}')
+
+
 W, H = map(int, re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1])
 
 
@@ -136,6 +145,7 @@ print('sdk', sdk, sh('getprop ro.product.cpu.abilist').strip(), W, H, flush=True
 
 
 def bubble_part():
+    models('fa.tzf', 'silero_vad.onnx')
     # صفحه‌ی برنامه پیش از راه‌اندازی و بعد از آن
     sh(f'am start -W -n {PKG}/.MainActivity')
     time.sleep(3)
@@ -231,10 +241,10 @@ def front():
     return re.findall(r'(?:topResumedActivity|mResumedActivity)[^\n]*', sh('dumpsys activity activities'))[:1]
 
 
-def press(name):
+def press(name, kind='text'):
     """دکمه‌ای را از روی نوشته‌اش پیدا می‌کند و می‌زند."""
     sh('uiautomator dump /sdcard/ui.xml')
-    m = re.search(r'text="' + name + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh('cat /sdcard/ui.xml'))
+    m = re.search(r'' + kind + '="' + name + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh('cat /sdcard/ui.xml'))
     if m:
         x1, y1, x2, y2 = map(int, m.groups())
         tap(f'{(x1 + x2) // 2} {(y1 + y2) // 2}')
@@ -268,7 +278,182 @@ def drag(k, word):
     time.sleep(1.5)
 
 
+def mic():
+    time.sleep(1.5)
+    return last(r'MICBAR (\d+ \d+)') or wait(r'MICBAR (\d+ \d+)', 15)
+
+
+def more_part():
+    """امکانات نسخه‌ی ۱.۳: دانلود با اولین لمسِ میکروفون، اعراب، اصلاح با یک لمس، متن‌ها، فاصله‌ی نگه‌داشته، تم‌ها و پیام صوتی."""
+    sh(f'ime enable {PKG}/.VoiceKeyboard; ime set {PKG}/.VoiceKeyboard')
+    # ۱. اولین لمس میکروفون: انتخاب و دانلود
+    speech(None)
+    host('chat')
+    tap(mic())
+    time.sleep(3)
+    shot('more-1-download')
+    ok('first tap opens the download window', 'ModelActivity' in str(front()), str(front()))
+    ok('download button', press('دانلود فارسی', 'content-desc'))
+    time.sleep(2)
+    shot('more-2-downloading')
+    m = wait(r'MODEL (.*)', 240)
+    ok('model downloads from its own source', m == 'fa ready', str(m))
+    time.sleep(1)
+    shot('more-3-downloaded')
+    press('بستن')
+    time.sleep(1)
+    ref = speech('short')
+    host('chat')
+    tap(mic())
+    time.sleep(2)
+    shot('more-4-listening')
+    settle(20 if SLOW else 5)
+    e = errors(ref, text())
+    ok('downloaded model writes', e < LIMIT, f'{e:.2f} [{text()}]')
+
+    # ۲. کلمه‌ی پایانِ دلخواه
+    speech('send2')
+    host('chat')
+    tap(mic())
+    s = wait(r'SENT \[(.*)\]', 120 if SLOW else 30)
+    ok('"ersal" sends', bool(s) and 'ارسال' not in s and len(s) > 10, str(s))
+
+    # ۳. نگه داشتن فاصله
+    ref = speech('short')
+    host('chat')
+    k = keys()
+    sh('input swipe %d %d %d %d %d' % (*k['#8'], *k['#8'], 40000 if SLOW else 10000))
+    settle(20 if SLOW else 5)
+    shot('more-5-hold-space')
+    e = errors(ref, text())
+    ok('hold space and talk', e < LIMIT, f'{e:.2f} [{text()}]')
+    speech(None)
+    host('chat')
+    k = keys()
+    types(k, 'سلام')
+    sh('input swipe %d %d %d %d 480' % (*k['#8'], *k['#8']))
+    time.sleep(4)
+    ok('slow tap on space is still a space', text() == 'سلام ', f'[{text()}]')
+
+    # ۴. نیم‌فاصله، نقطه با دو فاصله
+    host('chat')
+    k = keys()
+    types(k, 'می')
+    tap('%d %d' % k['#8'])
+    types(k, 'خواهم')
+    tap('%d %d' % k['#8'])
+    time.sleep(1)
+    ok('half space by itself', text() == 'می\u200cخواهم ', f'[{text()}] {last(r"JOIN (.*)")}')
+    sh('input tap %d %d; input tap %d %d' % (*k['#8'], *k['#8']))
+    time.sleep(1)
+    ok('double space makes a dot', text() == 'می\u200cخواهم. ', f'[{text()}]')
+
+    # ۵. اصلاح با یک لمس، وسط کلمه‌ای که از قبل نوشته شده
+    host('chat', '--es text سلام\\ دوصت\\ من')
+    time.sleep(1)
+    sh('input keyevent 22 22 22 22 22')
+    time.sleep(2)
+    ideas = last(r'IDEAS \[(.*)\]') or ''
+    shot('more-6-fix-word')
+    ok('close words for the wrong word', 'دوست' in ideas, ideas)
+    if 'دوست' in ideas:
+        press('دوست')
+        time.sleep(1)
+        ok('one tap changes the whole word', text() == 'سلام دوست من', f'[{text()}]')
+
+    # ۶. کشیدن از پاک‌کن به چپ و برگشتن
+    host('chat', '--es text یک\\ دو\\ سه\\ چهار')
+    k = keys()
+    x, y = k['#2']
+    d = int(sh('wm density').split()[-1]) / 160
+    sh('; '.join(f'input motionevent {a} {int(x - d * n)} {y}' for a, n in (('DOWN', 0), ('MOVE', 30), ('MOVE', 58), ('UP', 58))) if sdk >= 31 else f'input swipe {x} {y} {int(x - d * 58)} {y} 300')
+    time.sleep(1)
+    ok('sliding from erase takes words', text().strip() in ('یک دو', 'یک'), f'[{text()}]')
+
+    # ۷. اعراب
+    host('chat')
+    k = keys()
+    tap('%d %d' % k['#11'])
+    k = keys()
+    shot('more-7-marks')
+    types(k, 'کَ')
+    ok('fatha is written', text() == 'کَ', f'[{text()}]')
+    tap('%d %d' % k['#11'])
+
+    # ۸. متن‌ها: پیام قبلی در «گفته‌ها» هست
+    host('chat')
+    time.sleep(2)
+    ok('texts button', press('متن‌های کپی‌شده و آماده', 'content-desc'))
+    time.sleep(1)
+    shot('more-8-clips')
+    press('گفته‌ها')
+    time.sleep(1)
+    shot('more-9-said')
+
+    # ۹. ایموجی با جست‌وجو
+    host('chat')
+    k = keys()
+    tap('%d %d' % k['#10'])
+    time.sleep(1.5)
+    shot('more-10-emoji')
+    ok('emoji search opens', press('جست‌وجوی ایموجی', 'content-desc'))
+    k = keys()
+    types(k, 'گل')
+    n = int(last(r'EMOJI (\d+)') or 0)
+    shot('more-11-emoji-search')
+    ok('emoji by name', n > 5 and text() == '', f'{n} [{text()}]')
+    press('🌹')
+    time.sleep(1)
+    ok('found emoji is written', len(text()) > 0, f'[{text()}]')
+
+    # ۱۰. انگلیسی: میکروفون مدل انگلیسی را می‌خواهد و با آن می‌نویسد
+    host('chat')
+    k = keys()
+    tap('%d %d' % k['#4'])
+    time.sleep(1)
+    tap(mic())
+    time.sleep(2)
+    ok('english asks for its own model', 'ModelActivity' in str(front()), str(front()))
+    shot('more-12-english-model')
+    press('بستن')
+    models('en-fa.tzf')
+    ref = speech('english')
+    host('chat')
+    tap(mic())
+    settle(20 if SLOW else 5)
+    e = errors(ref.lower(), text().lower())
+    ok('english speech on the english layout', e < 0.3, f'{e:.2f} [{text()}]')
+    k = keys()
+    tap('%d %d' % k['#4'])
+
+    # ۱۱. پیام صوتی به متن
+    ref = speech('short')
+    adb('push', f'{SPEECH}/short.ogg', '/data/local/tmp/short.ogg', check=True)
+    sh(f'chmod 644 /data/local/tmp/short.ogg; run-as {PKG} cp /data/local/tmp/short.ogg files/short.ogg')
+    sh(f'am start -n {PKG}/.SoundActivity -d file:///data/data/{PKG}/files/short.ogg')
+    t = wait(r'SOUND \[(.*)\]', 200 if SLOW else 60)
+    shot('more-13-voice-message')
+    e = errors(ref, t or '')
+    ok('voice message to text', e < LIMIT, f'{e:.2f} [{t}]')
+
+    # ۱۲. تنظیمات و تم‌ها
+    sh(f'am start -W -n {PKG}/.SettingsActivity')
+    time.sleep(2)
+    shot('more-14-settings')
+    for i in range(15, 20):
+        sh(f'input swipe {W // 2} {int(H * .85)} {W // 2} {int(H * .2)} 400')
+        time.sleep(1.2)
+        shot(f'more-{i}-settings')
+    for name in ('sky', 'paper', 'clear', 'night'):
+        sh(f"run-as {PKG} sed -i '/name=.theme./d; s#</map>#<string name=\"theme\">{name}</string></map>#' shared_prefs/settings.xml; am force-stop {PKG}")
+        sh(f'ime set {PKG}/.VoiceKeyboard')
+        host('chat')
+        time.sleep(3)
+        shot(f'theme-{name}')
+
+
 def keyboard_part():
+    models('fa.tzf', 'silero_vad.onnx')
     # ۱. راه‌اندازی: یک دکمه، برگشتِ خودکار بعد از روشن شدن کلید، باز شدن خودکار پنجره‌ی انتخاب
     sh(f'am start -W -n {PKG}/.MainActivity')
     time.sleep(3)
@@ -370,7 +555,7 @@ def keyboard_part():
     tap('%d %d' % k['#10'])
     time.sleep(2)
     shot('keyboard-7-emoji')
-    tap('60 %d' % k['ض'][1])
+    tap('60 %d' % k['ش'][1])
     time.sleep(1)
     ok('emoji', len(text()) > 2, f'[{text()}]')
     host('chat')
@@ -408,7 +593,7 @@ def keyboard_part():
     time.sleep(2)
     shot('app-dark')
 
-(bubble_part if PART == 'bubble' else keyboard_part)()
+{'bubble': bubble_part, 'keyboard': keyboard_part, 'more': more_part}[PART]()
 
 crash = adb('logcat', '-d', '-b', 'crash')
 ok('no crash', PKG not in crash, crash[:1500] if PKG in crash else '')
