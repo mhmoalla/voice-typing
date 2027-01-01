@@ -114,6 +114,9 @@ final class TextFix {
     /** خودِ «تمام»، که همیشه کار می‌کند. */
     static boolean done(String t) { String p = plain(t); return p.equals("تمام") || p.equals("تموم"); }
 
+    /** «تمام»ی که تنها و کوتاه گفته شده گاهی این‌طور شنیده می‌شود؛ هیچ‌کدام کلمه‌ی فارسی نیست، پس با حرفِ دیگری اشتباه نمی‌شود. */
+    static boolean almost(String t) { return " تمین تمان تمم تومام طمام تمامم تمایم ".contains(" " + plain(t) + " ") && !plain(t).isEmpty(); }
+
     /** متن بدون نقطه‌گذاری و با حروف یکسان؛ برای مقایسه با دستورهای صوتی. */
     static String plain(String t) {
         StringBuilder b = new StringBuilder();

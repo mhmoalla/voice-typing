@@ -247,7 +247,7 @@ final class Engine {
         double a = refill.wordFrom;
         String heard = refill.hearAgain(a, refill.wordTo);
         if (Flavor.TEST) android.util.Log.i("VoiceType", "ALONE " + heard);
-        if (!TextFix.finish(heard)) return;
+        if (!TextFix.finish(heard) && !TextFix.almost(heard)) return;
         cut = a - 0.15; // هر چه مدل از خودِ این کلمه فهمیده دور ریخته می‌شود
         close(false);
         committed("تمام.");

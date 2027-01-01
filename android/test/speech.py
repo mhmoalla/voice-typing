@@ -1,6 +1,7 @@
 # جمله‌های آزمایش را با گوینده‌ی مصنوعی فارسی می‌سازد (۱۶ کیلوهرتز، تک‌کاناله، خام).
 import io
 import os
+import shutil
 import subprocess
 import sys
 import wave
@@ -39,6 +40,10 @@ def save(name, parts):
 
 
 save('short', ['سلام، حال شما چطور است؟', 0.8, 'فردا ساعت پنج به خانه‌ی مادربزرگ می‌رویم.'])
+# گوینده‌ی مصنوعی هر بار کمی فرق می‌کند و گاهی «تمام» را نامفهوم می‌گوید؛ این یکی یک بار ضبط شده و مدل آن را درست می‌شنود
+shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'send.pcm'), out)
+with open(f'{out}/send.txt', 'w', encoding='utf-8') as f:
+    f.write('سلام، من امروز کمی دیر می‌رسم. تمام.')
 save('long', [
     'زبان فارسی یکی از زبان‌های کهن جهان است و میلیون‌ها نفر در ایران و افغانستان و تاجیکستان به آن سخن می‌گویند.',
     'دیروز با دوستانم به کوه رفتیم و کنار رودخانه چای خوردیم.',
@@ -55,7 +60,6 @@ subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 's16le', '-ar', '160
 # یک فایلِ بلند: جمله‌های long چند بار پشت سر هم
 subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-stream_loop', '7', '-f', 's16le', '-ar', '16000', '-ac', '1', '-i', f'{out}/long.pcm', '-c:a', 'libopus', '-b:a', '24k', f'{out}/hour.ogg'], check=True)
 voice = PiperVoice.load(sys.argv[4])
-save('send', ['سلام، من امروز کمی دیر می‌رسم.', 1.4, 'تمام.'])
 save('send2', ['سلام، من امروز کمی دیر می‌رسم.', 1.4, 'ارسال.'])
 save('notsend', ['سلام، من امروز کمی دیر می‌رسم.', 1.4, 'پارسال.'])
 voice = PiperVoice.load(sys.argv[3])
