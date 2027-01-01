@@ -299,6 +299,7 @@ final class Keys extends View {
                 Finger f = fingers.get(id);
                 if (f != null) {
                     if (f.swipe && !f.done) point(f, e.getX(i), e.getY(i), e.getEventTime());
+                    else if (f.key.code == Board.ERASE) move(f, e.getX(i), e.getY(i), e.getEventTime()); // تکه‌ی آخرِ کشیدن هم حساب است
                     finish(f);
                     fingers.remove(id);
                 }
