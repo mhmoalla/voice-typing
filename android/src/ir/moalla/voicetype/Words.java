@@ -26,6 +26,10 @@ final class Words {
     /** کلمه‌ی پیش از مکان‌نما: START شروع جمله است و UNKNOWN چیزی که در واژه‌نامه نیست. */
     static final int START = 0, UNKNOWN = -1;
 
+    /** فحش‌های انگلیسی: نوشته و کشیده می‌شوند، ولی تا کاربر خودش ننوشته بی‌مقدمه پیشنهاد نمی‌شوند و هیچ کلمه‌ای خودبه‌خود به آن‌ها عوض نمی‌شود. */
+    private static final java.util.regex.Pattern RUDE = java.util.regex.Pattern.compile(
+        "(.*fuck.*|(bull|horse|dip|ape|bat|chicken)?shit.*|bitch.*|cunts?|dick(s|heads?)?|whor(e|es|ing)|slut.*|puss(y|ies)|cocks?|cocksuck.*|porn.*|.*asshole.*|tits?|titties|sex|sexy|boobs?|blowjobs?|bastards?)('s)?", java.util.regex.Pattern.CASE_INSENSITIVE);
+
     private static final int SPARE = 4000, LONGEST = 30;
     /** شروعِ کلمه‌ای که از این نامحتمل‌تر شود دنبال نمی‌شود. */
     private static final double DEAD = Math.exp(-17);
@@ -157,6 +161,8 @@ final class Words {
     /** کلمه‌ای که در واژه‌نامه نیست اضافه می‌شود. */
     private void add(String w, float p) { if (w.length() > 1 && count < text.length && !index.containsKey(w) && code(w) != null) put(w, p); }
 
+    private boolean rude(int i) { return letters == ENGLISH && !mine.containsKey(text[i]) && RUDE.matcher(text[i]).matches(); }
+
     int size() { return count - 1; }
     /** این کلمه، با هر نیم‌فاصله‌ای، در واژه‌نامه هست؟ */
     boolean has(String w) { return index.containsKey(w) || index.containsKey(w.replace("\u200c", "")) || index.containsKey(w.toLowerCase(java.util.Locale.ENGLISH)); }
@@ -236,7 +242,7 @@ final class Words {
         prepare(a, b);
         int[] best = new int[want];
         for (int i = 1; i < count; i++) {
-            if (now[i] < -9 || best[want - 1] > 0 && now[i] <= now[best[want - 1]]) continue;
+            if (now[i] < -9 || best[want - 1] > 0 && now[i] <= now[best[want - 1]] || rude(i)) continue;
             int at = want - 1;
             while (at > 0 && (best[at - 1] == 0 || now[best[at - 1]] < now[i])) { best[at] = best[at - 1]; at--; }
             best[at] = i;
@@ -461,7 +467,7 @@ final class Words {
             else if (n >= 3 && more <= 1 && near(p, q, q.length())) s -= slip(p, q);
             else if (n >= 4 && more > 0 && q.charAt(0) == p.charAt(0) && near(p, q, n)) s -= 7 + 0.2f * more;
             else continue;
-            if (s <= score[want - 1]) continue;
+            if (s <= score[want - 1] || rude(i) && (n < 3 || !q.startsWith(p))) continue;
             int at = want - 1;
             while (at > 0 && score[at - 1] < s) { score[at] = score[at - 1]; best[at] = best[at - 1]; at--; }
             score[at] = s;
@@ -489,6 +495,7 @@ final class Words {
         for (int i = 1; i < count; i++) {
             if (now[i] <= second || same != null && i == same || Math.abs(plain[i].length() - p.length()) > 1 || !near(p, plain[i], plain[i].length())) continue;
             float s = now[i] - slip(p, plain[i]);
+            if (s > second && rude(i)) continue;
             if (s > top) { second = top; top = s; best = i; } else if (s > second) second = s;
         }
         return best < 0 || top - second < 1.2f && second > trust ? null : text[best];
