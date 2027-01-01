@@ -53,6 +53,8 @@ save('long', [
 # همان جمله به شکلِ پیام صوتیِ پیام‌رسان‌ها، و یک جمله‌ی انگلیسی
 subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 's16le', '-ar', '16000', '-ac', '1', '-i', f'{out}/short.pcm', '-ar', '48000', '-c:a', 'libopus', '-b:a', '24k', f'{out}/short.ogg'], check=True)
 # گوینده‌ی اول کلمه‌ی تک را آن‌قدر کوتاه می‌گوید که هیچ مدلی نمی‌شنود؛ این دو با گوینده‌ی دیگری ساخته می‌شوند
+# یک فایلِ بلند: جمله‌های long چند بار پشت سر هم
+subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-stream_loop', '7', '-f', 's16le', '-ar', '16000', '-ac', '1', '-i', f'{out}/long.pcm', '-c:a', 'libopus', '-b:a', '24k', f'{out}/hour.ogg'], check=True)
 voice = PiperVoice.load(sys.argv[4])
 save('send2', ['سلام، من امروز کمی دیر می‌رسم.', 1.4, 'ارسال.'])
 save('notsend', ['سلام، من امروز کمی دیر می‌رسم.', 1.4, 'پارسال.'])

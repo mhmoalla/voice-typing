@@ -82,7 +82,7 @@ public final class ModelActivity extends Activity implements Models.Listener {
                 else if (Models.busy() == l) Models.cancel();
                 else if (Models.busy() == null) {
                     Models.get(l);
-                    if (!Dictation.allowed(a)) a.requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 2);
+                    if (!(a instanceof SoundActivity) && !Dictation.allowed(a)) a.requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 2);
                 }
             });
             row.addView(b, new LinearLayout.LayoutParams(ui.dp(104), ui.dp(48)));

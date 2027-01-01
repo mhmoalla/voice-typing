@@ -29,7 +29,7 @@ final class Engine {
     /** متن کردنِ یک فایل صوتی. */
     interface Reader {
         /** @param part چه بخشی از فایل شنیده شده، بین صفر و یک */
-        void piece(Job j, String s, double part);
+        void piece(Job j, List<Word> words, double part);
         /** @param why علت خراب شدن، یا null */
         void over(Job j, String why);
     }
@@ -41,6 +41,8 @@ final class Engine {
         final String words;
         final Reader to;
         volatile boolean cancelled;
+        /** درازای فایل؛ تا معلوم نشده، آن‌چه تا حالا خوانده شده. */
+        volatile double seconds;
         Job(Context context, Uri file, Models.Lang lang, String words, Reader to) { this.context = context; this.file = file; this.lang = lang; this.words = words; this.to = to; }
     }
 
@@ -90,47 +92,77 @@ final class Engine {
         while (true) {
             Object cmd;
             try { cmd = queue.take(); } catch (InterruptedException e) { return; }
-            while (cmd != null) {
-                Object next = null;
-                try {
-                    if (cmd instanceof float[]) {
-                        // اگر عقب افتاده باشیم، صداهای توی صف یک‌جا داده می‌شوند
-                        float[] pcm = (float[]) cmd;
-                        List<float[]> more = null;
-                        int n = pcm.length;
-                        while ((next = queue.poll()) instanceof float[]) {
-                            if (more == null) more = new ArrayList<>();
-                            more.add((float[]) next);
-                            n += ((float[]) next).length;
-                        }
-                        if (more != null) {
-                            float[] all = new float[n];
-                            System.arraycopy(pcm, 0, all, 0, pcm.length);
-                            int at = pcm.length;
-                            for (float[] m : more) { System.arraycopy(m, 0, all, at, m.length); at += m.length; }
-                            pcm = all;
-                        }
-                        try {
-                            if (session != 0) {
-                                refill.hear(pcm);
-                                emit(Native.sessionPush(session, pcm), false, false);
-                                if (finish && loaded == Models.Lang.FA) hearFinish();
-                            }
-                        } finally { waiting.addAndGet(-n); }
-                    }
-                    else if (cmd instanceof Start) begin((Start) cmd);
-                    else if (cmd == STOP) { if (session != 0) close(true); int id = sessionId; main.post(() -> listener.finished(id)); }
-                    else if (cmd == UNLOAD) { if (session == 0) free(); }
-                    else if (cmd instanceof Job) { if (session == 0) file((Job) cmd); else queue.add(cmd); }
-                    else if (cmd instanceof Models.Lang) { if (session == 0) open((Models.Lang) cmd); }
-                } catch (JSONException | RuntimeException | UnsatisfiedLinkError e) {
-                    Log.e("VoiceType", "engine", e);
-                    int id = sessionId;
-                    String why = String.valueOf(e.getMessage());
-                    main.post(() -> listener.failed(id, why));
+            while (cmd != null) cmd = step(cmd);
+        }
+    }
+
+    /** @return فرمانی که همراهِ این یکی از صف برداشته شد */
+    private Object step(Object cmd) {
+        Object next = null;
+        try {
+            if (cmd instanceof float[]) {
+                // اگر عقب افتاده باشیم، صداهای توی صف یک‌جا داده می‌شوند
+                float[] pcm = (float[]) cmd;
+                List<float[]> more = null;
+                int n = pcm.length;
+                while ((next = queue.poll()) instanceof float[]) {
+                    if (more == null) more = new ArrayList<>();
+                    more.add((float[]) next);
+                    n += ((float[]) next).length;
                 }
-                cmd = next;
+                if (more != null) {
+                    float[] all = new float[n];
+                    System.arraycopy(pcm, 0, all, 0, pcm.length);
+                    int at = pcm.length;
+                    for (float[] m : more) { System.arraycopy(m, 0, all, at, m.length); at += m.length; }
+                    pcm = all;
+                }
+                try {
+                    if (session != 0) {
+                        refill.hear(pcm);
+                        emit(Native.sessionPush(session, pcm), false, false);
+                        if (finish && loaded == Models.Lang.FA) hearFinish();
+                    }
+                } finally { waiting.addAndGet(-n); }
             }
+            else if (cmd instanceof Start) begin((Start) cmd);
+            else if (cmd == STOP) { if (session != 0) close(true); int id = sessionId; main.post(() -> listener.finished(id)); }
+            else if (cmd == UNLOAD) { if (session == 0) free(); }
+            else if (cmd instanceof Job) { if (session == 0) file((Job) cmd); else queue.add(cmd); }
+            else if (cmd instanceof Models.Lang) { if (session == 0) open((Models.Lang) cmd); }
+        } catch (JSONException | RuntimeException | UnsatisfiedLinkError e) {
+            Log.e("VoiceType", "engine", e);
+            int id = sessionId;
+            String why = String.valueOf(e.getMessage());
+            main.post(() -> listener.failed(id, why));
+        }
+        return next;
+    }
+
+    /**
+     * وسطِ کارِ یک فایلِ بلند، میکروفون معطل نمی‌ماند: تایپ صوتی همان‌جا انجام می‌شود و بعد فایل ادامه پیدا می‌کند.
+     * مدلِ فایل تا آخر لازم است؛ اگر تایپ با زبان دیگری باشد، مدل دوم کنارش خوانده می‌شود.
+     */
+    private void live() {
+        if (queue.isEmpty()) return;
+        long own = model;
+        Models.Lang was = loaded;
+        List<Object> later = new ArrayList<>();
+        try {
+            Object c = queue.poll();
+            while (c != null) {
+                Object next = null;
+                if (c instanceof Job || c == UNLOAD) later.add(c);
+                else if (!(c instanceof Models.Lang)) {
+                    if (c instanceof Start && ((Start) c).lang != loaded && model == own) { model = 0; loaded = null; }
+                    next = step(c);
+                }
+                c = next != null ? next : session != 0 ? queue.take() : queue.poll();
+            }
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        finally {
+            if (model != own) { free(); model = own; loaded = was; }
+            queue.addAll(later);
         }
     }
 
@@ -181,6 +213,8 @@ final class Engine {
             if (!j.words.trim().isEmpty()) Native.fileContext(f[0], j.words.getBytes(StandardCharsets.UTF_8));
             Refill r = new Refill(model, code, j.words, 1.2, 0.6); // همان عددهای تبدیل فایل در ویندوز
             Sound.read(j.context, j.file, (x, at, all) -> {
+                live();
+                j.seconds = Math.max(all, at);
                 r.hear(x);
                 Native.filePush(f[0], x);
                 next(j, f[0], r, all > 0 ? Math.min(0.99, at / all) : 0);
@@ -189,7 +223,7 @@ final class Engine {
             if (j.cancelled) return;
             Native.fileFinish(f[0]);
             next(j, f[0], r, 1);
-            String rest = Word.join(r.fix(new ArrayList<>(), r.heard()));
+            List<Word> rest = r.fix(new ArrayList<>(), r.heard());
             if (!rest.isEmpty()) main.post(() -> j.to.piece(j, rest, 1));
         } catch (Exception | UnsatisfiedLinkError e) {
             Log.w("VoiceType", "file", e);
@@ -202,8 +236,8 @@ final class Engine {
     private void next(Job j, long f, Refill r, double part) throws JSONException {
         byte[] json;
         while ((json = Native.fileNext(f)) != null) {
-            String s = Word.join(r.fix(Word.list(new JSONArray(new String(json, StandardCharsets.UTF_8))), -1));
-            main.post(() -> j.to.piece(j, s, part));
+            List<Word> l = r.fix(Word.list(new JSONArray(new String(json, StandardCharsets.UTF_8))), -1);
+            main.post(() -> j.to.piece(j, l, part));
         }
     }
 

@@ -462,6 +462,49 @@ def more_part():
     e = errors(ref, t or '')
     ok('voice message to text', e < LIMIT, f'{e:.2f} [{t}]')
 
+    # ۱۱ب. فایل بلند: تکه‌ها با زمانشان؛ و وسطِ کار، تایپ صوتی معطل نمی‌ماند
+    adb('push', f'{SPEECH}/hour.ogg', '/data/local/tmp/hour.ogg', check=True)
+    sh(f'chmod 644 /data/local/tmp/hour.ogg; run-as {PKG} cp /data/local/tmp/hour.ogg files/hour.ogg')
+    speech('short')
+    sh(f'logcat -c; am start -n {PKG}/.SoundActivity -d file:///data/data/{PKG}/files/hour.ogg')
+    time.sleep(2)
+    shot('more-13b-working')
+    host('chat')
+    tap(mic())
+    settle(20 if SLOW else 5)
+    e, early = errors(ref, text()), last(r'SOUND \[(.*)\]') is None
+    ok('typing by voice while a file is read', e < LIMIT, f'{e:.2f} [{text()}] file still going: {early}')
+    with open(f'{SPEECH}/long.txt', encoding='utf-8') as f:
+        whole = f.read() * 8
+    t = last(r'SOUND \[(.*)\]') or wait(r'SOUND \[(.*)\]', 1500 if SLOW else 240)
+    e, parts = errors(whole, t or ''), last(r'SOUND .*parts (\d+)')
+    ok('long file to text', e < LIMIT and 6 <= int(parts or 0) <= 20, f'{e:.2f} parts {parts}')
+    sh(f'am start -W -n {PKG}/.MainActivity')
+    time.sleep(2)
+    shot('more-13c-home')
+    ok('open a text from the list', press('hour'))
+    time.sleep(3)
+    shot('more-13d-text')
+    sh('input keyevent 4')
+
+    # ۱۱پ. خاموش و روشن کردنِ کیبورد از داخل برنامه
+    time.sleep(1)
+    press('کیبورد صوتی')
+    time.sleep(1)
+    shot('more-13e-off')
+    press('خاموش شود')
+    ok('keyboard is off', any(PKG not in sh('ime list -a -s') or time.sleep(1) for _ in range(15)), sh('ime list -a -s'))
+    shot('more-13f-off')
+    press('کیبورد صوتی')
+    ok('keyboard is back in the phone list', any(PKG in sh('ime list -a -s') or time.sleep(1) for _ in range(20)), sh('ime list -a -s'))
+    time.sleep(3)
+    shot('more-13g-on')
+    for _ in range(10):
+        sh(f'ime enable {PKG}/.VoiceKeyboard; ime set {PKG}/.VoiceKeyboard')
+        if PKG in sh('settings get secure default_input_method'):
+            break
+        time.sleep(1)
+
     # ۱۲. تنظیمات و تم‌ها
     sh(f'am start -W -n {PKG}/.SettingsActivity')
     time.sleep(2)
@@ -484,7 +527,7 @@ def keyboard_part():
     sh(f'am start -W -n {PKG}/.MainActivity')
     time.sleep(3)
     shot('app-1-setup')
-    ok('setup button', press('شروع'))
+    ok('setup button', press('کیبورد صوتی'))
     time.sleep(4)
     shot('app-2-settings')
     ok('keyboard settings open', PKG + '/.MainActivity' not in str(front()), str(front()))
@@ -506,10 +549,11 @@ def keyboard_part():
     sh(f'am start -W -n {PKG}/.MainActivity')
     time.sleep(2)
     shot('app-4-ready')
-    for i in range(5, 8):
-        sh(f'input swipe {W // 2} {int(H * .85)} {W // 2} {int(H * .2)} 400')
-        time.sleep(1.2)
+    press('راهنما')
+    for i in range(5, 9):
+        time.sleep(1.5)
         shot(f'app-{i}')
+        sh(f'input swipe {W // 2} {int(H * .85)} {W // 2} {int(H * .2)} 400')
 
     # ۲. صدا، با دکمه‌ی میکروفون بالای کلیدها
     ref = speech('short')

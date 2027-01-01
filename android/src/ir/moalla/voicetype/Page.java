@@ -21,6 +21,8 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.List;
 
 /** پایه‌ی صفحه‌های برنامه: یک ستونِ لغزان و تکه‌هایی که در همه‌ی صفحه‌ها یک شکل‌اند. */
 abstract class Page extends Activity {
@@ -77,7 +79,7 @@ abstract class Page extends Activity {
     }
 
     /** بالای صفحه‌های دوم: دکمه‌ی برگشت و نام صفحه. */
-    void top(String name) {
+    TextView top(String name) {
         LinearLayout l = new LinearLayout(this);
         l.setGravity(Gravity.CENTER_VERTICAL);
         ImageView back = new ImageView(this);
@@ -90,8 +92,11 @@ abstract class Page extends Activity {
         l.addView(back, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
         TextView t = ui.label(name, 21, ui.text, 2);
         t.setPadding(ui.dp(8), 0, ui.dp(8), 0);
-        l.addView(t);
+        t.setSingleLine();
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        l.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(l);
+        return t;
     }
 
     TextView button(String s, boolean main, View.OnClickListener go) {
@@ -119,6 +124,13 @@ abstract class Page extends Activity {
 
     void toggle(LinearLayout to, String text, String key, boolean on) {
         Switch s = new Switch(this);
+        dress(s, text, on);
+        s.setOnCheckedChangeListener((v, x) -> { Settings.set(key, x); switched(key, x); });
+        to.addView(s);
+    }
+
+    /** ظاهرِ یک کلیدِ روشن و خاموش. */
+    void dress(Switch s, String text, boolean on) {
         s.setText(text);
         s.setTextSize(15);
         s.setTextColor(ui.text);
@@ -128,8 +140,38 @@ abstract class Page extends Activity {
         int[][] states = { { android.R.attr.state_checked }, { } };
         s.setThumbTintList(new ColorStateList(states, new int[] { ui.accent, ui.faint }));
         s.setTrackTintList(new ColorStateList(states, new int[] { (ui.accent & 0xFFFFFF) | 0x66000000, (ui.faint & 0xFFFFFF) | 0x44000000 }));
-        s.setOnCheckedChangeListener((v, x) -> { Settings.set(key, x); switched(key, x); });
-        to.addView(s);
+    }
+
+    void choice(LinearLayout to, String name, String[] words, int[] values, String key, int now) {
+        if (!name.isEmpty()) {
+            TextView t = ui.label(name, 15, ui.text, 1);
+            t.setPadding(0, ui.dp(8), 0, ui.dp(8));
+            to.addView(t);
+        }
+        LinearLayout row = new LinearLayout(this);
+        List<TextView> all = new ArrayList<>();
+        for (int i = 0; i < words.length; i++) {
+            TextView b = ui.label(words[i], 15, ui.text, 1);
+            b.setGravity(Gravity.CENTER);
+            b.setContentDescription(name.isEmpty() ? words[i] : name + ": " + words[i]);
+            int v = values[i];
+            b.setOnClickListener(x -> { Settings.set(key, v); paint(all, values, v); VoiceKeyboard.refresh(); });
+            all.add(b);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ui.dp(44), 1);
+            if (i > 0) p.setMarginStart(ui.dp(8));
+            row.addView(b, p);
+        }
+        paint(all, values, now);
+        to.addView(row);
+    }
+
+    private void paint(List<TextView> all, int[] values, int now) {
+        for (int i = 0; i < values.length; i++) {
+            boolean on = values[i] == now;
+            all.get(i).setTextColor(on ? ui.onAccent : ui.text);
+            all.get(i).setBackground(ui.press(on ? ui.accent : ui.bg, 12, on ? 0 : ui.line));
+            all.get(i).setSelected(on);
+        }
     }
 
     /** کلیدی در صفحه عوض شد. */

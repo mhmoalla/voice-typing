@@ -44,6 +44,11 @@ final class Settings {
     static boolean marks() { return p.getBoolean("marks", false); }
     /** هر چه اگر عوض شود کیبورد باید از نو ساخته شود. */
     static String look() { return theme() + height() + bigLetters() + marks(); }
+    /** زبانِ فایل‌های صوتی: ۰ فارسی، ۱ انگلیسی. */
+    static int fileLang() { return p.getInt("fileLang", 0); }
+    /** کاربر خواسته کیبورد روشن باشد ولی راه‌اندازی‌اش هنوز تمام نشده. */
+    static boolean wantsKeyboard() { return p.getBoolean("wantsKeyboard", false); }
+    static boolean askedNotices() { return p.getBoolean("askedNotices", false); }
     static boolean persian() { return p.getBoolean("persian", true); }
     static String emoji() { return p.getString("emoji", ""); }
     static boolean keepHistory() { return p.getBoolean("history", true); }

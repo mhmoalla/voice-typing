@@ -1,8 +1,8 @@
 <resources>
-    <string name="app_name">تایپ صوتی</string>
+    <string name="app_name">صدا به متن</string>
     <string name="keyboard_name">کیبورد صوتی معلی</string>
     <string name="settings_name">تنظیمات و تم</string>
-    <string name="sound_name">پیام صوتی به متن</string>
+    <string name="sound_name">صدا به متن</string>
     <string name="subtype_name">فارسی و انگلیسی</string>
     <string name="bubble_name">میکروفون شناور تایپ صوتی</string>
     <string name="bubble_about">هر جا کیبورد باز شود، یک میکروفون کوچک کنار کادر می‌آید. رویش بزنید و حرف بزنید؛ متن همان‌جا نوشته می‌شود. برای این کار، برنامه جای کادر تایپ و متن همان کادر را می‌خواند. صدا و متن روی گوشی می‌ماند و جایی فرستاده نمی‌شود.</string>

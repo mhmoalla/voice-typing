@@ -142,36 +142,6 @@ public final class SettingsActivity extends Page implements Models.Listener {
     private void choose() { for (int i = 0; i < cards.size(); i++) cards.get(i).chosen((Ui.THEMES[i] == null ? "" : Ui.THEMES[i].id).equals(Settings.theme())); }
 
     /** چند گزینه کنار هم که فقط یکی روشن است. */
-    private void choice(LinearLayout to, String name, String[] words, int[] values, String key, int now) {
-        TextView t = ui.label(name, 15, ui.text, 1);
-        t.setPadding(0, ui.dp(8), 0, ui.dp(8));
-        to.addView(t);
-        LinearLayout row = new LinearLayout(this);
-        List<TextView> all = new ArrayList<>();
-        for (int i = 0; i < words.length; i++) {
-            TextView b = ui.label(words[i], 15, ui.text, 1);
-            b.setGravity(Gravity.CENTER);
-            b.setContentDescription(name + ": " + words[i]);
-            int v = values[i];
-            b.setOnClickListener(x -> { Settings.set(key, v); paint(all, values, v); VoiceKeyboard.refresh(); });
-            all.add(b);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ui.dp(44), 1);
-            if (i > 0) p.setMarginStart(ui.dp(8));
-            row.addView(b, p);
-        }
-        paint(all, values, now);
-        to.addView(row);
-    }
-
-    private void paint(List<TextView> all, int[] values, int now) {
-        for (int i = 0; i < values.length; i++) {
-            boolean on = values[i] == now;
-            all.get(i).setTextColor(on ? ui.onAccent : ui.text);
-            all.get(i).setBackground(ui.press(on ? ui.accent : ui.bg, 12, on ? 0 : ui.line));
-            all.get(i).setSelected(on);
-        }
-    }
-
     // ---------- متن‌های آماده ----------
 
     private void showTexts() {
