@@ -4,11 +4,18 @@ Word lists and word-order statistics of the keyboard, made by android/words/lear
 1) OpenSubtitles 2018 from OPUS - http://www.opensubtitles.org/ , https://opus.nlpl.eu/OpenSubtitles
    P. Lison and J. Tiedemann, 2016, OpenSubtitles2016: Extracting Large Parallel Corpora from Movie and TV Subtitles (LREC 2016)
 
-2) NLLB v1 from OPUS (Persian only) - https://opus.nlpl.eu/NLLB
+2) Web text:
+   MADLAD-400 (Google Research, Kudugunta et al. 2023) - https://huggingface.co/datasets/allenai/MADLAD-400
    Open Data Commons Attribution License (ODC-BY) - https://opendatacommons.org/licenses/by/1-0/
+   HPLT 2.0 (Persian only) - https://hplt-project.org/ - CC0
 
 3) Hazm by Roshan Research (Persian spelling) - https://github.com/roshan-research/hazm
    MIT License - Copyright (c) Roshan Research
+
+   Lilak, Persian spell checking dictionary, Copyright 2015 Mostafa Sedaghat Joo - https://github.com/b00f/lilak
+   Apache License 2.0 - http://www.apache.org/licenses/LICENSE-2.0
+   English word list of the Android keyboard (AOSP LatinIME), Copyright The Android Open Source Project
+   Apache License 2.0
 
 swipe.net
 Model that reads swipes, trained by android/swipe/train.py on real swipes of volunteers:

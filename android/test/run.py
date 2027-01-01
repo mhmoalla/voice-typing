@@ -330,7 +330,7 @@ def more_part():
     host('chat')
     tap(mic())
     s = wait(r'SENT \[(.*)\]', 120 if SLOW else 30)
-    ok('"ersal" sends', bool(s) and 'ارسال' not in s and len(s) > 10, str(s))
+    ok('"ersal" sends', bool(s) and 'ارسال' not in s and len(s) > 10, f"{s} heard: {re.findall(r'(?:ALONE|COMMIT) .*', log())}")
 
     n = wait(r'LEARNED (\d+)', 10)
     ok('words of a sent message are learned', int(n or 0) > 3, str(n))
@@ -361,9 +361,10 @@ def more_part():
     tap('%d %d' % k['#8'])
     time.sleep(1)
     ok('half space by itself', text() == 'می\u200cخواهم ', f'[{text()}] {last(r"JOIN (.*)")}')
+    types(k, 'سلام')
     sh('input tap %d %d & sleep 0.25; input tap %d %d; wait' % (*k['#8'], *k['#8']))
     time.sleep(1)
-    ok('double space makes a dot', text() == 'می\u200cخواهم. ', f'[{text()}]')
+    ok('double space makes a dot', text() == 'می\u200cخواهم سلام. ', f'[{text()}]')
 
     # ۵. اصلاح با یک لمس، وسط کلمه‌ای که از قبل نوشته شده
     host('chat', '--es text سلام\\ دوصت\\ من')

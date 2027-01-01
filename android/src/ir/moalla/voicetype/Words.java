@@ -77,18 +77,19 @@ final class Words {
             tripleNext = chars(d, triples);
             tripleP = new byte[triples];
             d.readFully(tripleP);
-            text = new String[n + SPARE];
         }
+        // کلمه‌های ته فهرست در آمارِ جمله‌ها (model) نیستند
+        List<String> lines = new ArrayList<>(110000);
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(list, "UTF-8"), 1 << 16)) { for (String l; (l = r.readLine()) != null; ) lines.add(l); }
+        text = new String[lines.size() + 1 + SPARE];
         plain = new String[text.length];
         weight = new float[text.length];
         now = new float[text.length];
         keys = new byte[text.length][];
         text[0] = plain[0] = "";
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(list, "UTF-8"), 1 << 16)) {
-            for (String l; (l = r.readLine()) != null; ) {
-                int tab = l.indexOf('\t');
-                put(l.substring(0, tab), -Integer.parseInt(l.substring(tab + 1)) / 100f);
-            }
+        for (String l : lines) {
+            int tab = l.indexOf('\t');
+            put(l.substring(0, tab), -Integer.parseInt(l.substring(tab + 1)) / 100f);
         }
         sort();
         for (String s : own.split("\n")) for (String w : s.trim().split("\\s+")) add(w, -9.5f);
@@ -157,6 +158,8 @@ final class Words {
     private void add(String w, float p) { if (w.length() > 1 && count < text.length && !index.containsKey(w) && code(w) != null) put(w, p); }
 
     int size() { return count - 1; }
+    /** این کلمه، با هر نیم‌فاصله‌ای، در واژه‌نامه هست؟ */
+    boolean has(String w) { return index.containsKey(w) || index.containsKey(w.replace("\u200c", "")) || index.containsKey(w.toLowerCase(java.util.Locale.ENGLISH)); }
     String word(int i) { return text[i]; }
     float weight(int i) { return weight[i]; }
     byte[] keys(int i) { return keys[i]; }
