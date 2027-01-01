@@ -14,7 +14,7 @@ final class Settings {
     private static final int MAX_HISTORY = 50;
     private static SharedPreferences p;
 
-    static void open(Context c) { if (p == null) p = c.getApplicationContext().getSharedPreferences("settings", Context.MODE_PRIVATE); }
+    static void open(Context c) { if (p == null) p = c.getApplicationContext().getSharedPreferences("settings", Context.MODE_PRIVATE); TextFix.finishWord = TextFix.plain(finishWord()); }
 
     static boolean commands() { return p.getBoolean("commands", true); }
     static boolean latinDigits() { return p.getBoolean("latinDigits", false); }
@@ -24,6 +24,26 @@ final class Settings {
     static boolean suggest() { return p.getBoolean("suggest", true); }
     static boolean fix() { return p.getBoolean("fix", true); }
     static boolean learn() { return p.getBoolean("learn", true); }
+    /** تمِ کیبورد؛ خالی یعنی مثل خود گوشی. */
+    static String theme() { return p.getString("theme", ""); }
+    /** کلمه‌ای که شنیدن را تمام می‌کند و پیام را می‌فرستد؛ «تمام» هم همیشه همین کار را می‌کند. */
+    static String finishWord() { return p.getString("finishWord", "ارسال"); }
+    static void finishWord(String s) { set("finishWord", s); TextFix.finishWord = TextFix.plain(s); }
+    static boolean halfSpace() { return p.getBoolean("halfSpace", true); }
+    static boolean dotSpace() { return p.getBoolean("dotSpace", true); }
+    static boolean holdSpace() { return p.getBoolean("holdSpace", true); }
+    static boolean keepClips() { return p.getBoolean("clips-on", true); }
+    /** چند بار راهنمای کوچک نشان داده شده است. */
+    static int tips() { return p.getInt("tips", 0); }
+    static boolean vibrate() { return p.getBoolean("vibrate", true); }
+    /** ۰: کوتاه، ۱: معمولی، ۲: بلند. */
+    static int height() { return p.getInt("height", 1); }
+    /** نوشته‌ی کلیدها درشت باشد. */
+    static boolean bigLetters() { return p.getBoolean("bigLetters", false); }
+    /** ردیفِ اعراب بالای حرف‌ها باز است. */
+    static boolean marks() { return p.getBoolean("marks", false); }
+    /** هر چه اگر عوض شود کیبورد باید از نو ساخته شود. */
+    static String look() { return theme() + height() + bigLetters() + marks(); }
     static boolean persian() { return p.getBoolean("persian", true); }
     static String emoji() { return p.getString("emoji", ""); }
     static boolean keepHistory() { return p.getBoolean("history", true); }
@@ -39,6 +59,17 @@ final class Settings {
     static void set(String key, int v) { p.edit().putInt(key, v).apply(); }
     static void set(String key, String v) { p.edit().putString(key, v).apply(); }
     static void bubbleAt(int x, int y) { p.edit().putInt("bubbleX", x).putInt("bubbleY", y).apply(); }
+
+    /** فهرست‌های کاربر: «clips» کپی‌شده‌ها و «texts-ready» متن‌های آماده. */
+    static List<String> list(String key) {
+        List<String> l = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(p.getString(key, "[]"));
+            for (int i = 0; i < a.length(); i++) l.add(a.getString(i));
+        } catch (JSONException e) { p.edit().remove(key).apply(); }
+        return l;
+    }
+    static void list(String key, List<String> l) { p.edit().putString(key, new JSONArray(l).toString()).apply(); }
 
     static List<Item> history() {
         List<Item> l = new ArrayList<>();

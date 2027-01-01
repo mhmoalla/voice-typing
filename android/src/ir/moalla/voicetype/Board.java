@@ -5,7 +5,8 @@ import java.util.List;
 
 /** چیدمان کلیدها: فارسی، انگلیسی، علامت‌ها و صفحه‌ی عدد. */
 final class Board {
-    static final int TEXT = 0, SHIFT = 1, ERASE = 2, ENTER = 3, LANG = 4, SYMBOLS = 5, MORE = 6, LETTERS = 7, SPACE = 8, HALF_SPACE = 9, EMOJI = 10;
+    static final int TEXT = 0, SHIFT = 1, ERASE = 2, ENTER = 3, LANG = 4, SYMBOLS = 5, MORE = 6, LETTERS = 7, SPACE = 8, HALF_SPACE = 9, EMOJI = 10, MARKS = 11;
+    private static final char FATHA = '\u064e', KASRA = '\u0650', DAMMA = '\u064f', SHADDA = '\u0651', SUKUN = '\u0652';
 
     static final class Key {
         int code;
@@ -17,13 +18,15 @@ final class Board {
         float left, top, right, bottom;
     }
 
-    static List<List<Key>> letters(boolean persian) {
+    /** @param marks ردیفِ اعراب هم بالای حرف‌ها باشد */
+    static List<List<Key>> letters(boolean persian, boolean marks) {
         List<List<Key>> b = new ArrayList<>();
         if (persian) {
+            if (marks) b.add(marks());
             b.add(row("ض:۱ ص:۲ ث:۳ ق:۴ ف:۵ غ:۶ ع:۷ ه:۸,ۀ,ة خ:۹ ح:۰ ج"));
             b.add(row("ش س ی:ئ,ي,ى ب ل ا:آ,أ,إ,ء ت:ة ن م ک:ك گ"));
             b.add(row("ظ ط ژ ز ر ذ د پ و:ؤ چ"));
-            b.get(2).add(key(ERASE, "", 1));
+            b.get(b.size() - 1).add(key(ERASE, "", 1));
             b.add(bottom(true, "؟۱۲۳", SYMBOLS));
         } else {
             b.add(row("q:1 w:2 e:3 r:4 t:5 y:6 u:7 i:8 o:9 p:0"));
@@ -36,6 +39,18 @@ final class Board {
             b.add(bottom(false, "?123", SYMBOLS));
         }
         return b;
+    }
+
+    /** پرکاربردها سمت راست، زیر شست. تشدید با نگه داشتن، همراه حرکتش می‌آید. */
+    private static List<Key> marks() {
+        List<Key> l = new ArrayList<>();
+        for (char c : new char[] { '\u0654', '\u0670', '\u064c', '\u064d', '\u064b', SUKUN, SHADDA, DAMMA, KASRA, FATHA }) {
+            Key k = new Key();
+            k.text = k.label = String.valueOf(c);
+            if (c == SHADDA) k.more = new String[] { "" + SHADDA + DAMMA, "" + SHADDA + KASRA, "" + SHADDA + FATHA };
+            l.add(k);
+        }
+        return l;
     }
 
     static List<List<Key>> symbols(boolean persian, boolean second) {
@@ -72,8 +87,9 @@ final class Board {
         r.addAll(row(persian ? "،:؛,:,!,؟" : ",:;,:,!,?"));
         r.add(key(EMOJI, "", 1));
         r.add(key(LANG, "", 1));
-        r.add(key(SPACE, persian ? "فارسی" : "English", persian ? 3.3f : 4));
-        if (persian) r.add(key(HALF_SPACE, "نیم‌فاصله", 1.2f));
+        if (persian) r.add(key(MARKS, "اعراب", 1.05f));
+        r.add(key(SPACE, persian ? "فارسی" : "English", persian ? 2.6f : 4));
+        if (persian) r.add(key(HALF_SPACE, "نیم\nفاصله", 1.15f));
         r.addAll(row(persian ? ".:؟,!,…,«,»" : ".:?,!,…,',\""));
         r.add(key(ENTER, "", 1.5f));
         return r;

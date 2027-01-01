@@ -2,7 +2,6 @@ package ir.moalla.voicetype;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.SystemClock;
@@ -61,7 +60,7 @@ final class Bubble extends View {
         boolean listening = state == Dictation.State.LISTENING;
         // چپ: دکمه‌ی پایان، وسط: موج، راست: زمان
         float knob = h / 2 - ui.dp(4), kx = pad + h / 2;
-        p.setColor(Color.WHITE);
+        p.setColor(ui.onAccent);
         c.drawCircle(kx, mid, knob, p);
         p.setColor(ui.accent);
         if (listening) Shapes.stop(c, kx, mid, ui.dp(11), p);
@@ -72,7 +71,7 @@ final class Bubble extends View {
             c.drawArc(r, (float) (phase * 360 % 360), 270, false, p);
             p.setStyle(Paint.Style.FILL);
         }
-        p.setColor(Color.WHITE);
+        p.setColor(ui.onAccent);
         float from = pad + h + ui.dp(4);
         if (d != null) {
             Shapes.wave(c, from, mid, ui.dp(42), h * 0.62f, 7, listening ? d.level() : 0, phase, p);

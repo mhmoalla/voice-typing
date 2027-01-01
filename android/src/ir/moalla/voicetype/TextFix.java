@@ -10,6 +10,8 @@ import java.util.regex.Pattern;
  * فقط چیزهایی درست می‌شود که بی‌خطرند و معنی جمله را عوض نمی‌کنند.
  */
 final class TextFix {
+    /** کلمه‌ی پایانِ دلخواه کاربر، به شکلِ plain. */
+    static volatile String finishWord = "";
     private static final Pattern SPACES = Pattern.compile("[ \\t]{2,}");
     private static final Pattern BEFORE_MARK = Pattern.compile("[ \\t]+(?=[،؛؟!?.,:;](?:\\s|$))");
     private static final Pattern AFTER_MARK = Pattern.compile("(?<=[،؛])(?=[^\\s\\d۰-۹»\")])");
@@ -34,7 +36,23 @@ final class TextFix {
         t = latinDigits ? latinDigits(b.toString()) : persianDigits(b.toString());
         t = BEFORE_MARK.matcher(t).replaceAll("");
         t = AFTER_MARK.matcher(t).replaceAll(" ");
-        return SPACES.matcher(t).replaceAll(" ").trim();
+        return halfSpaces(SPACES.matcher(t).replaceAll(" ").trim());
+    }
+
+    /** «می خواهم» و «کتاب ها» با نیم‌فاصله نوشته شوند. */
+    static String halfSpaces(String t) {
+        if (!Settings.halfSpace() || t.indexOf(' ') < 0) return t;
+        String[] w = t.split(" ", -1);
+        StringBuilder b = new StringBuilder(w[0]);
+        String last = w[0];
+        for (int i = 1; i < w.length; i++) {
+            int n = 0;
+            while (n < w[i].length() && Words.inWord(w[i].charAt(n))) n++;
+            String word = w[i].substring(0, n), all = VoiceKeyboard.join(last, word);
+            if (all == null) { b.append(' ').append(w[i]); last = w[i]; }
+            else { b.setLength(b.length() - last.length()); b.append(all).append(w[i].substring(n)); last = all + w[i].substring(n); }
+        }
+        return b.toString();
     }
 
     private static boolean afterPersian(StringBuilder b) {
@@ -89,8 +107,11 @@ final class TextFix {
     /** «تمام»: شنیدن را تمام کن و بفرست. */
     static boolean finish(String t) {
         String p = plain(t);
-        return p.equals("تمام") || p.equals("تموم");
+        return done(t) || !p.isEmpty() && p.equals(finishWord);
     }
+
+    /** خودِ «تمام»، که همیشه کار می‌کند. */
+    static boolean done(String t) { String p = plain(t); return p.equals("تمام") || p.equals("تموم"); }
 
     /** متن بدون نقطه‌گذاری و با حروف یکسان؛ برای مقایسه با دستورهای صوتی. */
     static String plain(String t) {

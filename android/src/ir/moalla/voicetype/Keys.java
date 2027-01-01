@@ -2,8 +2,9 @@ package ir.moalla.voicetype;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
@@ -13,6 +14,7 @@ import android.util.SparseArray;
 import android.view.MotionEvent;
 import android.view.View;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 
@@ -24,23 +26,41 @@ final class Keys extends View {
         /** کلیدی که با نگه داشتن کار دیگری می‌کند. */
         boolean hold(int code);
         /** انگشت روی حرف‌ها کشیده شد (سوایپ). */
-        void swipe(float[] x, float[] y, int n);
+        void swipe(float[] x, float[] y, float[] t, int n);
         /** انگشت هنوز در راه است؛ کلمه‌ی تا این‌جا نشان داده می‌شود. */
-        void swiping(float[] x, float[] y, int n);
+        void swiping(float[] x, float[] y, float[] t, int n);
         /** مکان‌نما با کشیدن انگشت روی کلید فاصله جابه‌جا می‌شود. */
         void move(boolean right);
+        /** از روی پاک‌کن به چپ کشیده شد: یک کلمه‌ی دیگر پاک شود؛ اگر برگشت، همان کلمه برگردد. */
+        void eraseWord(boolean back);
+        /** کلید فاصله نگه داشته شد (true) یا رها شد (false). @return کیبورد توانست بشنود */
+        boolean talk(boolean on);
+        /** فاصله فقط کمی دیر رها شد: شنیدن بی‌سروصدا کنار گذاشته شود. */
+        void talkDropped();
     }
 
     /** انگشتی که روی کلیدی است. */
-    private static final class Finger { Board.Key key; float x, y, from; boolean open, moved, done, swipe; int choice, n; long told; float[] px = new float[64], py = new float[64]; }
+    private static final class Finger {
+        Board.Key key;
+        float x, y, from;
+        boolean open, moved, done, swipe, talk;
+        int choice, n, erased;
+        long told, since;
+        float[] px = new float[64], py = new float[64], pt = new float[64];
+    }
 
-    private static final int LONG_MS = 330;
+    private static final int LONG_MS = 330, TALK_MS = 380;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
     private final Host host;
     private final Ui ui;
     private final int rowHeight;
+    private final float big = Settings.bigLetters() ? 1.25f : 1;
+    private final HashMap<String, Path> marks = new HashMap<>();
+    private final Path drawn = new Path();
+    private final Matrix matrix = new Matrix();
+    private boolean marksOpen;
     private final SparseArray<Finger> fingers = new SparseArray<>();
     private final Over over;
     private List<List<Board.Key>> rows = new ArrayList<>();
@@ -88,7 +108,9 @@ final class Keys extends View {
 
     void show(List<List<Board.Key>> b) {
         cancel();
+        if (rows.size() != b.size()) requestLayout();
         rows = b;
+        marksOpen = b.size() > 4;
         place();
         invalidate();
     }
@@ -97,7 +119,7 @@ final class Keys extends View {
     int shift() { return shift; }
     void enterIcon(int id) { enter = getContext().getDrawable(id).mutate(); invalidate(); }
 
-    @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), rowHeight * 4); }
+    @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), rowHeight * Math.max(4, rows.size())); }
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) { place(); }
 
     private void place() {
@@ -143,22 +165,39 @@ final class Keys extends View {
                 c.drawRoundRect(r, round, round, p);
                 r.offset(0, -ui.dp(1));
             }
-            p.setColor(k.code == Board.ENTER ? ui.accent : k.code == Board.SHIFT && shift > 0 ? ui.accentSoft : plain ? ui.key : ui.special);
+            p.setColor(k.code == Board.ENTER ? ui.accent : k.code == Board.SHIFT && shift > 0 || k.code == Board.MARKS && marksOpen ? ui.accentSoft : plain ? ui.key : ui.special);
             c.drawRoundRect(r, round, round, p);
+            if (ui.outlined && k.code != Board.ENTER) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(ui.dp(1));
+                p.setColor(0xFF9A9A9A);
+                c.drawRoundRect(r, round, round, p);
+                p.setStyle(Paint.Style.FILL);
+            }
             if (down) { p.setColor(ui.dark ? 0x30FFFFFF : 0x1C000000); c.drawRoundRect(r, round, round, p); }
             float x = r.centerX(), y = r.centerY();
             if (k.code == Board.ERASE) icon(c, erase, x, y, ui.text);
-            else if (k.code == Board.ENTER) icon(c, enter, x, y, Color.WHITE);
+            else if (k.code == Board.ENTER) icon(c, enter, x, y, ui.onAccent);
             else if (k.code == Board.EMOJI) icon(c, emoji, x, y, ui.text);
             else if (k.code == Board.LANG) icon(c, globe, x, y, ui.text);
             else if (k.code == Board.SHIFT) {
                 icon(c, shiftIcon, x, y, shift > 0 ? ui.accentText : ui.text);
                 if (shift == 2) { p.setColor(ui.accentText); c.drawRect(x - ui.dp(6), y + ui.dp(11), x + ui.dp(6), y + ui.dp(13), p); }
             }
+            else if (k.code == Board.TEXT && Words.mark(k.text.charAt(0))) mark(c, k.text, x, y, r.width(), r.height(), ui.text, ui.faint);
+            else if (k.code == Board.MARKS) {
+                label(c, "ب", x, y + ui.dp(5), ui.dp(19), ui.text);
+                sign(c, "\u064e", x + ui.dp(1), y - ui.dp(9), ui.dp(15), ui.dp(7), ui.accentText);
+            }
+            else if (k.code == Board.HALF_SPACE) {
+                String[] s = k.label.split("\n");
+                label(c, s[0], x, y - ui.dp(8), ui.dp(12.5f), ui.text);
+                label(c, s[1], x, y + ui.dp(8), ui.dp(12.5f), ui.text);
+            }
             else {
                 boolean letter = k.code == Board.TEXT, hint = letter && k.more.length > 0 && hinted(k);
-                label(c, letter ? shown(k.label) : k.label, hint ? x - ui.dp(1) : x, hint ? y + ui.dp(3) : y, ui.dp(letter ? 21 : k.code == Board.HALF_SPACE ? 10 : k.code == Board.SPACE ? 13 : 15), k.code == Board.SPACE ? ui.faint : ui.text);
-                if (hint) label(c, k.more[0], r.right - ui.dp(6), r.top + ui.dp(7), ui.dp(9), ui.faint);
+                label(c, letter ? shown(k.label) : k.label, hint ? x - ui.dp(1) : x, hint ? y + ui.dp(3) : y, ui.dp(letter ? 21 * big : k.code == Board.SPACE ? 13 : 15), k.code == Board.SPACE ? ui.faint : ui.text);
+                if (hint) label(c, k.more[0], r.right - ui.dp(6), r.top + ui.dp(7.5f), ui.dp(big > 1 ? 11 : 10), ui.faint);
             }
         }
     }
@@ -170,6 +209,43 @@ final class Keys extends View {
         d.setTint(color);
         d.setBounds((int) x - h, (int) y - h, (int) x + h, (int) y + h);
         d.draw(c);
+    }
+
+    /** خودِ اعراب، درشت؛ کرسیِ کم‌رنگ نشان می‌دهد بالای حرف می‌نشیند یا پایین آن. */
+    private void mark(Canvas c, String s, float x, float y, float w, float h, int color, int seat) {
+        boolean under = s.equals("\u0650") || s.equals("\u064d"), two = s.length() > 1;
+        float line = under ? y - h * 0.2f : y + h * 0.27f;
+        p.setColor(seat);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(ui.dp(2.2f));
+        c.drawLine(x - w * 0.26f, line, x + w * 0.26f, line, p);
+        sign(c, s, x, under ? y + h * 0.17f : y - h * 0.1f, w * 0.66f, h * (two ? 0.5f : 0.38f), color);
+    }
+
+    /** شکلِ اعراب از قلم برداشته و تا اندازه‌ی این کادر بزرگ می‌شود؛ در خود قلم خیلی ریز است. */
+    private void sign(Canvas c, String s, float x, float y, float w, float h, int color) {
+        Path m = marks.get(s);
+        if (m == null) {
+            p.setTypeface(Ui.bold());
+            p.setTextSize(200);
+            p.setTextAlign(Paint.Align.LEFT);
+            m = new Path();
+            Path seat = new Path();
+            p.getTextPath("\u0640" + s, 0, s.length() + 1, 0, 0, m);
+            p.getTextPath("\u0640", 0, 1, 0, 0, seat);
+            m.op(seat, Path.Op.DIFFERENCE);
+            marks.put(s, m);
+        }
+        RectF b = new RectF();
+        m.computeBounds(b, true);
+        if (b.isEmpty()) return;
+        float q = Math.min(w / b.width(), h / b.height());
+        matrix.setTranslate(-b.centerX(), -b.centerY());
+        matrix.postScale(q, q);
+        matrix.postTranslate(x, y);
+        m.transform(matrix, drawn);
+        p.setColor(color);
+        c.drawPath(drawn, p);
     }
 
     private void label(Canvas c, String s, float x, float y, float size, int color) {
@@ -189,23 +265,27 @@ final class Keys extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN:
-                for (int k = 0; k < fingers.size(); k++) if (fingers.valueAt(k).swipe && !fingers.valueAt(k).done) return true; // وسط سوایپ، تماسِ کف دست نادیده گرفته می‌شود
+                for (int k = 0; k < fingers.size(); k++) if ((fingers.valueAt(k).swipe || fingers.valueAt(k).talk) && !fingers.valueAt(k).done) return true; // وسط سوایپ، تماسِ کف دست نادیده گرفته می‌شود
                 // انگشت دوم که پایین آمد، حرفِ انگشت اول نوشته می‌شود تا ترتیب حرف‌ها به هم نخورد
                 for (int k = 0; k < fingers.size(); k++) finish(fingers.valueAt(k));
-                down(id, e.getX(i), e.getY(i));
+                down(id, e.getX(i), e.getY(i), e.getEventTime());
                 break;
             case MotionEvent.ACTION_MOVE:
                 for (int k = 0; k < e.getPointerCount(); k++) {
                     Finger f = fingers.get(e.getPointerId(k));
                     if (f == null) continue;
-                    for (int q = 0; q < e.getHistorySize(); q++) move(f, e.getHistoricalX(k, q), e.getHistoricalY(k, q));
-                    move(f, e.getX(k), e.getY(k));
+                    for (int q = 0; q < e.getHistorySize(); q++) move(f, e.getHistoricalX(k, q), e.getHistoricalY(k, q), e.getHistoricalEventTime(q));
+                    move(f, e.getX(k), e.getY(k), e.getEventTime());
                 }
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP:
                 Finger f = fingers.get(id);
-                if (f != null) { finish(f); fingers.remove(id); }
+                if (f != null) {
+                    if (f.swipe && !f.done) point(f, e.getX(i), e.getY(i), e.getEventTime());
+                    finish(f);
+                    fingers.remove(id);
+                }
                 break;
             case MotionEvent.ACTION_CANCEL:
                 cancel();
@@ -227,16 +307,22 @@ final class Keys extends View {
         return best;
     }
 
-    private void down(int id, float x, float y) {
+    private void down(int id, float x, float y, long time) {
         Finger f = new Finger();
         f.key = at(x, y);
         if (f.key == null) return;
         f.x = f.from = x;
         f.y = y;
-        point(f, x, y);
+        f.since = time;
+        point(f, x, y, time);
         fingers.put(id, f);
         Ui.tap(this);
         if (f.key.code == Board.ERASE) { f.done = true; host.key(Board.ERASE); main.postDelayed(repeat, 380); }
+        else if (f.key.code == Board.SPACE) main.postDelayed(() -> {
+            if (f.done || f.moved || fingers.indexOfValue(f) < 0) return;
+            Ui.tap(this);
+            f.talk = host.talk(true);
+        }, TALK_MS);
         else if (f.key.code == Board.LANG) main.postDelayed(() -> {
             if (!f.done && fingers.indexOfValue(f) >= 0 && host.hold(Board.LANG)) { f.done = true; Ui.tap(this); }
         }, 500);
@@ -249,9 +335,17 @@ final class Keys extends View {
         }, LONG_MS);
     }
 
-    private void move(Finger f, float x, float y) {
+    private void move(Finger f, float x, float y, long time) {
         f.x = x;
         f.y = y;
+        if (f.talk) return;
+        if (f.key.code == Board.ERASE) {
+            int want = Math.max(0, (int) ((f.from - x) / ui.dp(26)));
+            if (want != f.erased) main.removeCallbacks(repeat);
+            while (f.erased < want) { f.erased++; Ui.tap(this); host.eraseWord(false); }
+            while (f.erased > want) { f.erased--; host.eraseWord(true); }
+            return;
+        }
         if (f.open) { choose(f); return; }
         if (f.key.code == Board.SPACE) {
             float step = ui.dp(11);
@@ -261,10 +355,10 @@ final class Keys extends View {
             return;
         }
         if (f.done || f.key.code != Board.TEXT) return;
-        point(f, x, y);
+        point(f, x, y, time);
         if (f.swipe) {
             long now = android.os.SystemClock.uptimeMillis();
-            if (now - f.told > 90) { f.told = now; host.swiping(java.util.Arrays.copyOf(f.px, f.n), java.util.Arrays.copyOf(f.py, f.n), f.n); }
+            if (now - f.told > 90) { f.told = now; host.swiping(java.util.Arrays.copyOf(f.px, f.n), java.util.Arrays.copyOf(f.py, f.n), java.util.Arrays.copyOf(f.pt, f.n), f.n); }
             return;
         }
         if (swiping && Character.isLetter(f.key.text.charAt(0)) && Math.hypot(x - f.px[0], y - f.py[0]) > (f.key.right - f.key.left) * 0.85f) { f.swipe = true; return; }
@@ -276,9 +370,10 @@ final class Keys extends View {
         }
     }
 
-    private static void point(Finger f, float x, float y) {
-        if (f.n == f.px.length) { f.px = java.util.Arrays.copyOf(f.px, f.n * 2); f.py = java.util.Arrays.copyOf(f.py, f.n * 2); }
+    private static void point(Finger f, float x, float y, long time) {
+        if (f.n == f.px.length) { f.px = java.util.Arrays.copyOf(f.px, f.n * 2); f.py = java.util.Arrays.copyOf(f.py, f.n * 2); f.pt = java.util.Arrays.copyOf(f.pt, f.n * 2); }
         f.px[f.n] = x;
+        f.pt[f.n] = time - f.since;
         f.py[f.n++] = y;
     }
 
@@ -286,7 +381,11 @@ final class Keys extends View {
         if (f.key.code == Board.ERASE) main.removeCallbacks(repeat);
         if (f.done) return;
         f.done = true;
-        if (f.swipe) host.swipe(f.px, f.py, f.n);
+        if (f.talk) {
+            if (android.os.SystemClock.uptimeMillis() - f.since > TALK_MS + 350) host.talk(false);
+            else { host.talkDropped(); host.key(Board.SPACE); }
+        }
+        else if (f.swipe) host.swipe(f.px, f.py, f.pt, f.n);
         else if (f.open) host.text(shown(f.key.more[f.choice]));
         else if (f.key.code == Board.TEXT) host.text(shown(f.key.text));
         else if (!f.moved) host.key(f.key.code);
@@ -295,7 +394,7 @@ final class Keys extends View {
 
     private void cancel() {
         main.removeCallbacks(repeat);
-        for (int i = 0; i < fingers.size(); i++) fingers.valueAt(i).done = true;
+        for (int i = 0; i < fingers.size(); i++) { Finger f = fingers.valueAt(i); if (f.talk && !f.done) host.talk(false); f.done = true; }
         fingers.clear();
         over.invalidate();
     }
@@ -343,7 +442,7 @@ final class Keys extends View {
                 r.offset(0, ui.dp(2));
                 c.drawRoundRect(r, round, round, p);
                 r.offset(0, -ui.dp(2));
-                p.setColor(ui.dark ? 0xFF484B54 : Color.WHITE);
+                p.setColor(ui.popup);
                 c.drawRoundRect(r, round, round, p);
                 for (int k = 0; k < n; k++) {
                     boolean on = f.open && k == f.choice;
@@ -352,7 +451,11 @@ final class Keys extends View {
                         r.set(x + w * k + ui.dp(3), top + ui.dp(3), x + w * (k + 1) - ui.dp(3), bottom - ui.dp(3));
                         c.drawRoundRect(r, round, round, p);
                     }
-                    label(c, shown(f.open ? f.key.more[k] : f.key.label), x + w * (k + 0.5f), (top + bottom) / 2, ui.dp(26), on ? Color.WHITE : ui.text);
+                    String s = f.open ? f.key.more[k] : f.key.label;
+                    int color = on ? ui.onAccent : ui.text;
+                    r.set(x + w * k, top, x + w * (k + 1), bottom);
+                    if (Words.mark(s.charAt(0))) mark(c, s, r.centerX(), r.centerY(), w, h, color, on ? ui.onAccent : ui.faint);
+                    else label(c, shown(s), r.centerX(), r.centerY(), ui.dp(26 * big), color);
                 }
             }
         }

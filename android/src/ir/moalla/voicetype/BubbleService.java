@@ -28,7 +28,7 @@ import java.util.Set;
 
 /**
  * میکروفون شناور: هر جا کیبورد باز شود کنار کادر می‌آید و متن مستقیم همان‌جا نوشته می‌شود.
- * از محتوای صفحه فقط جای کادر و متنِ همان کادر خوانده می‌شود؛ برنامه اصلاً دسترسی اینترنت ندارد.
+ * از محتوای صفحه فقط جای کادر و متنِ همان کادر خوانده می‌شود؛ اینترنت فقط برای گرفتنِ مدل گفتار است.
  */
 public final class BubbleService extends AccessibilityService implements Dictation.Host {
     static volatile boolean running;
@@ -126,7 +126,7 @@ public final class BubbleService extends AccessibilityService implements Dictati
         Rect f = new Rect();
         if (n != null) n.getBoundsInScreen(f);
         anchor(f, keyboard);
-        if (!shown) dictation.preload();
+        if (!shown) dictation.preload(this);
         show();
     }
 
@@ -264,6 +264,7 @@ public final class BubbleService extends AccessibilityService implements Dictati
         });
         bubble.setOnClickListener(v -> {
             Ui.tap(v);
+            if (!dictation.mine(this) && !Models.ready(lang())) { startActivity(new Intent(this, ModelActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; }
             if (!Dictation.allowed(this)) { openApp(); return; }
             hideTip();
             dictation.toggle(this);
@@ -275,6 +276,12 @@ public final class BubbleService extends AccessibilityService implements Dictati
     }
 
     // ---------- Dictation.Host ----------
+
+    /** این‌جا زبانِ کیبوردِ دیگری معلوم نیست: همان زبانِ آخر، یا هر کدام که مدلش هست. */
+    @Override public Models.Lang lang() {
+        Models.Lang l = Models.Lang.of(Settings.persian()), other = Models.Lang.of(!Settings.persian());
+        return !Models.ready(l) && Models.ready(other) ? other : l;
+    }
 
     @Override public Conn conn() {
         Conn c = Build.VERSION.SDK_INT >= 33 ? EditorConn.of(this) : null;

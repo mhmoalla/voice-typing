@@ -1,12 +1,10 @@
 package ir.moalla.voicetype;
 
-import android.content.res.AssetManager;
-
 /** تابع‌های موتور گفتار (android/jni/voice.c). همه فقط از نخ موتور صدا زده می‌شوند. */
 final class Native {
     static { System.loadLibrary("voice"); }
 
-    static native long load(AssetManager assets, String asr, String vad);
+    static native long load(String asr, String vad);
     static native void free(long model);
     static native void threads(long model, int count);
     static native int bigCores();

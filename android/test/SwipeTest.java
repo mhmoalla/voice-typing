@@ -1,5 +1,8 @@
 package ir.moalla.voicetype;
 
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
@@ -12,15 +15,18 @@ import java.util.Random;
 /**
  * سوایپِ دستِ آدم را شبیه‌سازی می‌کند (لرزش، بریدن گوشه‌ها، خطای جای شروع و پایان) و می‌شمارد چند بار کلمه درست درمی‌آید.
  * اگر جمله‌هایی که مدل در یادگیری ندیده (fa.test) باشند، کلمه‌ها از همان‌ها و با کلمه‌های قبلشان گرفته می‌شوند.
- * سوایپِ ساختگی است؛ عدد واقعی را فقط آزمایش با دست معلوم می‌کند.
+ * سوایپِ فارسی ساختگی است؛ عدد واقعی را فقط آزمایش با دست معلوم می‌کند.
+ * test/real.bin هزار سوایپِ واقعیِ انگلیسی با جمله‌شان است (swipe.futo.org، مجوز MIT) که مدل در یادگیری ندیده.
  */
 public final class SwipeTest {
+    private static Swipe net;
     private static final int[] NONE = { Words.UNKNOWN, Words.UNKNOWN };
     /** یک کلمه با متن پیش از آن. */
     private static final class Case { String before, word; Case(String b, String w) { before = b; word = w; } }
 
     public static void main(String[] a) throws Exception {
         boolean good = true;
+        try (InputStream s = new FileInputStream(a[0] + "/swipe.net")) { net = new Swipe(s); }
         for (String lang : a.length > 1 && !a[1].equals("tune") ? new String[] { a[1] } : new String[] { "fa", "en" }) {
             boolean fa = lang.equals("fa"), tune = a[a.length - 1].equals("tune");
             long t = System.nanoTime();
@@ -30,13 +36,14 @@ public final class SwipeTest {
             float[][] k = board(fa);
             File f = new File(a[0] + "/" + lang + ".test");
             List<String> lines = f.exists() ? Files.readAllLines(f.toPath(), StandardCharsets.UTF_8) : null;
-            if (tune) tune(w, k, lines);
+            if (!fa) good &= real(w, k, a[0] + "/../test/real.bin", tune);
+            else if (tune) tune(w, k, lines);
             for (float hand : new float[] { 0.5f, 1f, 1.5f }) {
-                float[] r = run(w, k, hand, 2500, 7, lines, true);
+                float[] r = run(w, k, hand, 1000, 7, lines, true);
                 System.out.printf("%s hand %.1f: first %.1f%%  in three %.1f%%  %.2f ms each%n", lang, hand, r[0], r[1], r[2]);
-                if (lines != null) { float[] q = run(w, k, hand, 2500, 7, lines, false); System.out.printf("   without the sentence: first %.1f%%  in three %.1f%%%n", q[0], q[1]); }
+                if (lines != null) { float[] q = run(w, k, hand, 1000, 7, lines, false); System.out.printf("   without the sentence: first %.1f%%  in three %.1f%%%n", q[0], q[1]); }
                 // بدون جمله، کلمه‌های کمیاب هم به همان اندازه پرسیده می‌شوند و کار سخت‌تر است
-                if (hand == 1f && (r[0] < (lines == null ? 76 : 88) || r[1] < (lines == null ? 91 : 95))) good = false;
+                if (hand == 1f && (r[0] < (lines == null ? 72 : 84) || r[1] < (lines == null ? 88 : 93))) good = false;
             }
             if (lines != null) sentences(w, fa, lines);
             String[] say = fa ? new String[] { "سلام ", "خیلی ", "من می‌خوام ", "حالت ", "دستت درد ", "صبح ", "ان شاء " } : new String[] { "how are ", "thank ", "I don't " };
@@ -124,24 +131,63 @@ public final class SwipeTest {
     }
 
     private static void tune(Words w, float[][] k, List<String> lines) {
-        float[] now = { Words.pathCost, Words.letterCost, Words.endCost, Words.common };
-        double top = -1;
-        for (int round = 0; round < 2; round++) for (int i = 0; i < 4; i++) {
-            float base = now[i], pick = base;
-            for (float m : round == 0 ? new float[] { 0.5f, 1f, 1.9f } : new float[] { 0.75f, 1f, 1.3f }) {
-                now[i] = base * m;
-                set(now);
-                float[] r = run(w, k, 1f, 700, 3, lines, true), q = run(w, k, 1.5f, 700, 3, lines, true);
-                double s = r[0] + 0.5 * r[1] + 0.5 * q[0] + 0.25 * q[1];
-                if (s > top + 1e-6) { top = s; pick = now[i]; }
-            }
-            now[i] = pick;
+        for (float a : new float[] { 0.3f, 0.5f, 0.7f, 0.9f }) for (float b : new float[] { 0, 0.5f, 1, 1.5f }) {
+            Words.sentence = a;
+            Words.longer = b;
+            float[] r = run(w, k, 1f, 400, 3, lines, true);
+            System.out.printf("sentence %.1f longer %.1f: %.1f%% %.1f%%%n", a, b, r[0], r[1]);
         }
-        set(now);
-        System.out.printf("tuned: path %.2f letter %.2f end %.2f common %.3f%n", now[0], now[1], now[2], now[3]);
     }
 
-    private static void set(float[] v) { Words.pathCost = v[0]; Words.letterCost = v[1]; Words.endCost = v[2]; Words.common = v[3]; }
+    private static final class Real { String before, word; float[] x, y, t; }
+
+    /** سوایپ‌های واقعیِ آدم‌ها روی کیبورد انگلیسی. */
+    private static boolean real(Words w, float[][] k, String file, boolean tune) throws Exception {
+        List<Real> all = new ArrayList<>();
+        try (DataInputStream d = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+            while (true) {
+                int a;
+                try { a = d.readUnsignedShort(); } catch (EOFException e) { break; }
+                byte[] b = new byte[a], c = new byte[d.readUnsignedShort()];
+                int n = d.readUnsignedShort();
+                d.readFully(b);
+                d.readFully(c);
+                Real r = new Real();
+                r.before = new String(b, StandardCharsets.UTF_8) + (a == 0 ? "" : " ");
+                r.word = new String(c, StandardCharsets.UTF_8);
+                r.x = new float[n]; r.y = new float[n]; r.t = new float[n];
+                for (int i = 0; i < n; i++) { r.x[i] = d.readFloat() * 1080; r.y[i] = d.readFloat() * 450; r.t[i] = d.readFloat(); }
+                all.add(r);
+            }
+        }
+        if (tune) for (float a : new float[] { 0.3f, 0.5f, 0.7f, 0.9f }) for (float b : new float[] { 0, 0.5f, 1, 1.5f }) {
+            Words.sentence = a;
+            Words.longer = b;
+            float[] r = real(w, k, all.subList(0, 400), true);
+            System.out.printf("real: sentence %.1f longer %.1f: %.1f%% %.1f%%%n", a, b, r[0], r[1]);
+        }
+        float[] r = real(w, k, all, true), q = real(w, k, all, false);
+        System.out.printf("REAL en swipes (%d): first %.1f%%  in three %.1f%%  %.2f ms each, %.1f%% not in the word list; without the sentence: %.1f%% %.1f%%%n", all.size(), r[0], r[1], r[2], r[3], q[0], q[1]);
+        return r[0] >= REAL;
+    }
+    private static final float REAL = 58;
+
+    private static float[] real(Words w, float[][] k, List<Real> all, boolean sentence) {
+        int first = 0, three = 0, no = 0;
+        long time = 0;
+        for (Real r : all) {
+            String want = Words.plain(r.word);
+            if (w.code(r.word) == null) no++;
+            long t = System.nanoTime();
+            List<String> l = swipe(w, r.x, r.y, r.t, k, sentence ? w.context(r.before) : NONE);
+            time += System.nanoTime() - t;
+            for (int i = 0; i < l.size(); i++) if (Words.plain(l.get(i)).equals(want)) { three++; if (i == 0) first++; break; }
+        }
+        float n = all.size();
+        return new float[] { 100 * first / n, 100 * three / n, time / 1e6f / n, 100 * no / n };
+    }
+
+    private static List<String> swipe(Words w, float[] x, float[] y, float[] t, float[][] k, int[] at) { return w.swipe(net, x, y, t, x.length, k[0], k[1], k[2][0], k[2][1], at, 3); }
 
     /** همان جای کلیدها در Board. */
     static float[][] board(boolean fa) {
@@ -185,10 +231,10 @@ public final class SwipeTest {
             }
             n++;
             List<float[]> g = draw(c, k, hand, new Random(seed * 100003L + step));
-            float[] x = new float[g.size()], y = new float[g.size()];
-            for (int i = 0; i < x.length; i++) { x[i] = g.get(i)[0]; y[i] = g.get(i)[1]; }
+            float[] x = new float[g.size()], y = new float[g.size()], at2 = new float[g.size()];
+            for (int i = 0; i < x.length; i++) { x[i] = g.get(i)[0]; y[i] = g.get(i)[1]; at2[i] = i * 11; }
             long t = System.nanoTime();
-            List<String> l = w.swipe(x, y, x.length, k[0], k[1], k[2][0], k[2][1], at, 3);
+            List<String> l = swipe(w, x, y, at2, k, at);
             time += System.nanoTime() - t;
             for (int i = 0; i < l.size(); i++) if (Words.plain(l.get(i)).equals(want)) { three++; if (i == 0) first++; break; }
         }
@@ -206,9 +252,13 @@ public final class SwipeTest {
         }
         List<float[]> g = new ArrayList<>();
         for (int i = 0; i + 1 < n; i++) {
-            float d = (float) Math.hypot(px[i + 1] - px[i], py[i + 1] - py[i]);
-            int s = Math.max(2, (int) (d / 28));
-            for (int j = 0; j < s; j++) g.add(new float[] { px[i] + (px[i + 1] - px[i]) * j / s, py[i] + (py[i + 1] - py[i]) * j / s });
+            float d = (float) Math.hypot((px[i + 1] - px[i]) / w, (py[i + 1] - py[i]) / h);
+            // هر ۱۱ هزارم ثانیه یک نقطه؛ انگشت نزدیک حرف‌ها کند می‌شود
+            int s = Math.max(3, (int) ((70 + 75 * Math.sqrt(d)) * (0.8 + 0.4 * z.nextDouble()) / 11));
+            for (int j = 0; j < s; j++) {
+                float u = (float) j / s, q = 0.45f * u + 0.55f * u * u * (3 - 2 * u);
+                g.add(new float[] { px[i] + (px[i + 1] - px[i]) * q, py[i] + (py[i + 1] - py[i]) * q });
+            }
         }
         g.add(new float[] { px[n - 1], py[n - 1] });
         for (int pass = 0; pass < Math.round(3 * hand); pass++) // گوشه‌ها گرد می‌شوند

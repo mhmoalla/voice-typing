@@ -9,3 +9,9 @@ Word lists and word-order statistics of the keyboard, made by android/words/lear
 
 3) Hazm by Roshan Research (Persian spelling) - https://github.com/roshan-research/hazm
    MIT License - Copyright (c) Roshan Research
+
+swipe.net
+Model that reads swipes, trained by android/swipe/train.py on real swipes of volunteers:
+
+4) swipe.futo.org dataset by FUTO - https://huggingface.co/datasets/futo-org/swipe.futo.org
+   MIT License (android/test/real.bin holds 1000 English swipes of it for the tests)

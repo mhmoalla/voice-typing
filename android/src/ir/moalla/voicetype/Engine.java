@@ -1,6 +1,7 @@
 package ir.moalla.voicetype;
 
-import android.content.res.AssetManager;
+import android.content.Context;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
@@ -25,39 +26,58 @@ final class Engine {
         void loading(int id, boolean on);
     }
 
-    private static final class Start { int id; String words; boolean lowCpu; }
-    private static final Object STOP = new Object(), UNLOAD = new Object(), PRELOAD = new Object();
-    private static final byte[] FA = "fa".getBytes(StandardCharsets.UTF_8);
+    /** متن کردنِ یک فایل صوتی. */
+    interface Reader {
+        /** @param part چه بخشی از فایل شنیده شده، بین صفر و یک */
+        void piece(Job j, String s, double part);
+        /** @param why علت خراب شدن، یا null */
+        void over(Job j, String why);
+    }
+
+    static final class Job {
+        final Context context;
+        final Uri file;
+        final Models.Lang lang;
+        final String words;
+        final Reader to;
+        volatile boolean cancelled;
+        Job(Context context, Uri file, Models.Lang lang, String words, Reader to) { this.context = context; this.file = file; this.lang = lang; this.words = words; this.to = to; }
+    }
+
+    private static final class Start { int id; String words; boolean lowCpu; Models.Lang lang; }
+    private static final Object STOP = new Object(), UNLOAD = new Object();
 
     private final LinkedBlockingQueue<Object> queue = new LinkedBlockingQueue<>();
     private final AtomicLong waiting = new AtomicLong(); // نمونه‌های صدایی که هنوز پردازش نشده‌اند
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final AssetManager assets;
     private final Listener listener;
 
     private long model, session;
+    /** زبانِ مدلی که الان در حافظه است. */
+    private Models.Lang loaded;
     private int sessionId, cores = -1;
     private Refill refill;
     private double cut = Double.MAX_VALUE; // کلمه‌های بعد از این ثانیه نوشته نمی‌شوند
     /** گفتنِ «تمام» شنیده شود. */
     volatile boolean finish = true;
 
-    Engine(AssetManager assets, Listener listener) {
-        this.assets = assets;
+    Engine(Listener listener) {
         this.listener = listener;
         Thread t = new Thread(this::run, "tinyasr");
         t.setDaemon(true);
         t.start();
     }
 
-    void preload() { queue.add(PRELOAD); }
-    void start(int id, String words, boolean lowCpu) {
+    void preload(Models.Lang lang) { queue.add(lang); }
+    void start(int id, Models.Lang lang, String words, boolean lowCpu) {
         Start s = new Start();
         s.id = id;
+        s.lang = lang;
         s.words = words;
         s.lowCpu = lowCpu;
         queue.add(s);
     }
+    void read(Job j) { queue.add(j); }
     void push(float[] pcm) { waiting.addAndGet(pcm.length); queue.add(pcm); }
     void stop() { queue.add(STOP); }
     /** وقتی برنامه بیکار است مدل از حافظه خالی می‌شود. */
@@ -94,14 +114,15 @@ final class Engine {
                             if (session != 0) {
                                 refill.hear(pcm);
                                 emit(Native.sessionPush(session, pcm), false, false);
-                                if (finish) hearFinish();
+                                if (finish && loaded == Models.Lang.FA) hearFinish();
                             }
                         } finally { waiting.addAndGet(-n); }
                     }
                     else if (cmd instanceof Start) begin((Start) cmd);
                     else if (cmd == STOP) { if (session != 0) close(true); int id = sessionId; main.post(() -> listener.finished(id)); }
-                    else if (cmd == UNLOAD) { if (session == 0 && model != 0) { Native.free(model); model = 0; } }
-                    else if (cmd == PRELOAD) open();
+                    else if (cmd == UNLOAD) { if (session == 0) free(); }
+                    else if (cmd instanceof Job) { if (session == 0) file((Job) cmd); else queue.add(cmd); }
+                    else if (cmd instanceof Models.Lang) { if (session == 0) open((Models.Lang) cmd); }
                 } catch (JSONException | RuntimeException | UnsatisfiedLinkError e) {
                     Log.e("VoiceType", "engine", e);
                     int id = sessionId;
@@ -113,10 +134,19 @@ final class Engine {
         }
     }
 
-    private void open() {
-        if (model != 0) return;
+    private void free() {
+        if (model != 0) Native.free(model);
+        model = 0;
+        loaded = null;
+    }
+
+    /** فقط مدلِ یک زبان در حافظه می‌ماند. */
+    private void open(Models.Lang lang) {
+        if (loaded == lang) return;
+        free();
         if (cores < 0) cores = Native.bigCores(); // یک بار، روی همین نخ
-        model = Native.load(assets, "models/fa.tzf", "models/silero_vad.onnx");
+        model = Native.load(Models.file(lang).getPath(), Models.voice().getPath());
+        loaded = lang;
         int n = cores > 0 ? cores : Runtime.getRuntime().availableProcessors() / 2;
         Native.threads(model, Math.max(1, Math.min(4, n)));
     }
@@ -126,15 +156,55 @@ final class Engine {
         if (session != 0) { close(false); partial(""); }
         sessionId = c.id;
         cut = Double.MAX_VALUE;
-        boolean cold = model == 0;
+        boolean cold = loaded != c.lang;
         int id = c.id;
         if (cold) main.post(() -> listener.loading(id, true));
-        open();
-        session = Native.sessionNew(model, FA, c.lowCpu);
+        open(c.lang);
+        byte[] code = c.lang.code.getBytes(StandardCharsets.UTF_8);
+        session = Native.sessionNew(model, code, c.lowCpu);
         // سخت‌گیرتر از تبدیل فایل، تا سرفه و صدای محیط به متن اضافه نشود
-        refill = new Refill(model, FA, c.words, 1.5, 0.9);
+        refill = new Refill(model, code, c.words, 1.5, 0.9);
         if (c.words != null && !c.words.trim().isEmpty()) Native.sessionContext(session, c.words.getBytes(StandardCharsets.UTF_8));
         if (cold) main.post(() -> listener.loading(id, false));
+    }
+
+    /** فایل تکه‌تکه شنیده می‌شود؛ جاهایی که مدل رد می‌کند همان‌جا دوباره شنیده می‌شود. */
+    private void file(Job j) {
+        if (j.cancelled) return;
+        long[] f = { 0 };
+        String why = null;
+        try {
+            open(j.lang);
+            byte[] code = j.lang.code.getBytes(StandardCharsets.UTF_8);
+            f[0] = Native.fileNew(model, code, 0);
+            if (f[0] == 0) throw new IllegalStateException("file");
+            if (!j.words.trim().isEmpty()) Native.fileContext(f[0], j.words.getBytes(StandardCharsets.UTF_8));
+            Refill r = new Refill(model, code, j.words, 1.2, 0.6); // همان عددهای تبدیل فایل در ویندوز
+            Sound.read(j.context, j.file, (x, at, all) -> {
+                r.hear(x);
+                Native.filePush(f[0], x);
+                next(j, f[0], r, all > 0 ? Math.min(0.99, at / all) : 0);
+                return !j.cancelled;
+            });
+            if (j.cancelled) return;
+            Native.fileFinish(f[0]);
+            next(j, f[0], r, 1);
+            String rest = Word.join(r.fix(new ArrayList<>(), r.heard()));
+            if (!rest.isEmpty()) main.post(() -> j.to.piece(j, rest, 1));
+        } catch (Exception | UnsatisfiedLinkError e) {
+            Log.w("VoiceType", "file", e);
+            why = String.valueOf(e.getMessage());
+        } finally { if (f[0] != 0) Native.fileFree(f[0]); }
+        String end = why;
+        main.post(() -> j.to.over(j, end));
+    }
+
+    private void next(Job j, long f, Refill r, double part) throws JSONException {
+        byte[] json;
+        while ((json = Native.fileNext(f)) != null) {
+            String s = Word.join(r.fix(Word.list(new JSONArray(new String(json, StandardCharsets.UTF_8))), -1));
+            main.post(() -> j.to.piece(j, s, part));
+        }
     }
 
     /** کلمه‌ی کوتاهی که تنها گفته شده شاید «تمام» باشد؛ لازم نیست منتظر بمانیم تا موتور خودش پایان جمله را اعلام کند. */
@@ -151,6 +221,8 @@ final class Engine {
     private static void split(List<Word> words) {
         int n = words.size() - 1;
         if (n < 1 || !TextFix.finish(words.get(n).text)) return;
+        // کلمه‌ای که کاربر خودش گذاشته در حرف معمولی هم می‌آید («دکمه‌ی ارسال»)؛ پیش از فرمان باید مکثی باشد
+        if (!TextFix.done(words.get(n).text) && words.get(n).start - words.get(n - 1).end < 0.25) return;
         words.get(n - 1).text = closed(words.get(n - 1).text);
         words.get(n).glued = false;
     }

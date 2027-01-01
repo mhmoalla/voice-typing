@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- دسترسی اینترنت عمداً خواسته نشده است: صدا و متن از گوشی بیرون نمی‌رود. -->
+<!-- اینترنت فقط برای یک بار گرفتنِ مدل گفتار است (Models.java)؛ صدا و متن از گوشی بیرون نمی‌رود. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ir.moalla.voicetype">
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-feature android:name="android.hardware.microphone" android:required="true"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <queries>
@@ -20,6 +21,16 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".SettingsActivity" android:exported="true" android:label="@string/settings_name" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".SoundActivity" android:exported="true" android:label="@string/sound_name" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="audio/*"/>
+                <data android:mimeType="application/ogg"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".ModelActivity" android:exported="false" android:theme="@style/Window" android:taskAffinity="" android:excludeFromRecents="true" android:launchMode="singleTask"/>
         <service android:name=".VoiceKeyboard" android:exported="true" android:label="@string/keyboard_name" android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter><action android:name="android.view.InputMethod"/></intent-filter>
             <meta-data android:name="android.view.im" android:resource="@xml/keyboard"/>

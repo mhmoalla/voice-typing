@@ -23,6 +23,8 @@ final class Dictation implements Engine.Listener, Mic.Listener {
 
     /** جایی که دکمه‌ی میکروفونش زده شده است. */
     interface Host {
+        /** زبانی که کیبورد الان روی آن است؛ میکروفون با همان مدل می‌شنود. */
+        Models.Lang lang();
         /** کادر فعلی؛ null یعنی الان کادری نیست. */
         Conn conn();
         void changed();
@@ -46,6 +48,7 @@ final class Dictation implements Engine.Listener, Mic.Listener {
 
     private Host host;
     private State state = State.IDLE;
+    private Models.Lang lang = Models.Lang.FA;
     private int session, firstSession;
     private String partial = "";
     private final StringBuilder outbox = new StringBuilder(), typed = new StringBuilder();
@@ -58,7 +61,8 @@ final class Dictation implements Engine.Listener, Mic.Listener {
     private Dictation(Context c) {
         context = c;
         Settings.open(c);
-        engine = new Engine(c.getAssets(), this);
+        Models.open(c);
+        engine = new Engine(this);
         mic = new Mic(c, this);
         audio = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
     }
@@ -77,8 +81,9 @@ final class Dictation implements Engine.Listener, Mic.Listener {
     }
 
     /** مدل از قبل خوانده شود تا اولین کلمه معطل نماند. */
-    void preload() {
-        engine.preload();
+    void preload(Host h) {
+        if (!Models.ready(h.lang())) return;
+        engine.preload(h.lang());
         main.removeCallbacks(rest);
         main.postDelayed(rest, REST_MS);
     }
@@ -87,6 +92,7 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         if (state != State.IDLE) finishNow();
         main.removeCallbacks(rest);
         host = h;
+        lang = h.lang();
         session++;
         firstSession = session;
         partial = "";
@@ -97,7 +103,7 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         heard = startedAt = SystemClock.elapsedRealtime();
         typer.begin();
         engine.finish = Settings.commands();
-        engine.start(session, Settings.words(), Settings.lowCpu());
+        listen();
         holdMusic(true);
         mic.start();
         main.postDelayed(tick, 100);
@@ -113,6 +119,22 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         engine.stop();
         level = 0;
         set(State.FINISHING);
+    }
+
+    /** کلید فاصله فقط کمی دیر رها شده بود و کسی حرفی نزد. */
+    void drop() {
+        if (state != State.LISTENING) return;
+        ended = mute = true;
+        stop();
+    }
+
+    /** متن کردنِ فایل صوتی؛ خبرها روی نخ اصلی می‌آید. */
+    Engine.Job read(android.net.Uri file, Models.Lang lang, Engine.Reader to) {
+        Engine.Job j = new Engine.Job(context, file, lang, hints(lang), to);
+        main.removeCallbacks(rest);
+        main.postDelayed(rest, REST_MS);
+        engine.read(j);
+        return j;
     }
 
     /** نیمه‌کاره رها شد: آن‌چه در کادر است می‌ماند و بقیه‌ی حرف، اگر برسد، فقط به تاریخچه می‌رود. */
@@ -147,8 +169,32 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         partial = "";
         outbox.setLength(0);
         typer.begin();
-        engine.start(session, Settings.words(), Settings.lowCpu());
+        listen();
     }
+
+    private void listen() { engine.start(session, lang, hints(lang), Settings.lowCpu()); }
+
+    private static String hints(Models.Lang lang) {
+        String w = Settings.words();
+        if (lang == Models.Lang.EN) { // واژه‌های فارسی به کار مدل انگلیسی نمی‌آید
+            StringBuilder b = new StringBuilder();
+            for (String s : w.split("\n")) if (s.matches(".*[A-Za-z].*")) b.append(s).append('\n');
+            w = b.toString();
+        }
+        return w;
+    }
+
+    /** زبانِ کیبورد وسط حرف زدن عوض شد: آن‌چه گفته شده می‌ماند و بقیه با زبان تازه شنیده می‌شود. */
+    void language(Host h) {
+        if (!mine(h) || lang == h.lang()) return;
+        if (state != State.LISTENING) return;
+        if (!Models.ready(h.lang())) { stop(); return; }
+        lang = h.lang();
+        typer.settle(host.conn());
+        cut();
+    }
+
+    private String clean(String s) { return TextFix.clean(s, Settings.latinDigits() || lang == Models.Lang.EN); }
 
     /** آیا آخرین چیزِ کادر را صدا نوشته (پس ته آن یک فاصله هست)؟ فقط یک بار «بله» می‌گوید. */
     boolean spoken() {
@@ -275,7 +321,7 @@ final class Dictation implements Engine.Listener, Mic.Listener {
                 command(piece);
                 continue;
             }
-            String s = TextFix.clean(piece, Settings.latinDigits());
+            String s = clean(piece);
             if (s.isEmpty()) continue;
             outbox.append(s).append(' ');
             append(s);
@@ -291,7 +337,7 @@ final class Dictation implements Engine.Listener, Mic.Listener {
     /** جمله‌ای که وسطش کاربر جای دیگری رفته: نوشته نمی‌شود ولی در تاریخچه می‌ماند. */
     private void remember(String t) {
         for (String piece : TextFix.sentences(t)) {
-            String s = TextFix.clean(piece, Settings.latinDigits());
+            String s = clean(piece);
             if (!s.isEmpty() && !(Settings.commands() && isCommand(piece))) append(s);
         }
     }
@@ -309,7 +355,7 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         StringBuilder b = new StringBuilder();
         for (String s : pieces) {
             if (b.length() > 0) b.append(' ');
-            b.append(TextFix.clean(s, Settings.latinDigits()));
+            b.append(clean(s));
         }
         return b.toString();
     }

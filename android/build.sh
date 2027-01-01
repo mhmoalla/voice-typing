@@ -5,7 +5,6 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ENGINE=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
-MODELS=https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models
 read -r VERSION CODE < version.txt
 SDK=${ANDROID_HOME:?}
 TOOLS=$(ls -d "$SDK"/build-tools/3[5-9].* | grep -v rc | sort -V | tail -1)
@@ -24,18 +23,13 @@ engine() {
     git -C work/tinyasr checkout -q FETCH_HEAD
 }
 
-model() { # نام، چکیده
-    mkdir -p work/assets/models
-    if [ ! -f "work/assets/models/$1" ]; then curl -fsSL --retry 5 "$MODELS/$1.gz" | gunzip > "work/assets/models/$1"; fi
-    echo "$2  work/assets/models/$1" | sha256sum -c -
+words() { # واژه‌نامه، مدل جمله‌ها (words/learn.sh) و مدل سوایپ (swipe/train.py)
+    mkdir -p work/classes-test work/assets/words
+    javac -nowarn -encoding UTF-8 -d work/classes-test src/ir/moalla/voicetype/{Words,Swipe}.java test/SwipeTest.java
+    java -cp work/classes-test ir.moalla.voicetype.SwipeTest words
+    cp words/{fa,en}.{txt,lm} words/{swipe.net,LICENSES.txt} work/assets/words/
 }
 
-words() { # واژه‌نامه و مدل جمله‌ها؛ با words/learn.sh ساخته شده‌اند
-    mkdir -p work/classes-test work/assets/words
-    javac -nowarn -encoding UTF-8 -d work/classes-test src/ir/moalla/voicetype/Words.java test/SwipeTest.java
-    java -cp work/classes-test ir.moalla.voicetype.SwipeTest words
-    cp words/{fa,en}.{txt,lm} words/LICENSES.txt work/assets/words/
-}
 native() { # abi
     if [ -f "work/lib/$1/libvoice.so" ]; then return; fi
     local T C
@@ -65,7 +59,7 @@ apk() { # خروجی، آزمایشی؟، abi...
     local w=work/apk; rm -rf $w; mkdir -p $w/gen/ir/moalla/voicetype $w/pack/lib
     printf 'package ir.moalla.voicetype;\nfinal class Flavor { static final boolean TEST = %s; static final String VERSION = "%s"; }\n' "$test" "$VERSION" > $w/gen/ir/moalla/voicetype/Flavor.java
     "$TOOLS/aapt2" compile --dir res -o $w/res.zip
-    "$TOOLS/aapt2" link -o $w/base.apk -I "$JAR" --manifest AndroidManifest.xml --java $w/gen -A work/assets -0 tzf -0 onnx -0 ttf \
+    "$TOOLS/aapt2" link -o $w/base.apk -I "$JAR" --manifest AndroidManifest.xml --java $w/gen -A work/assets -0 ttf \
         --min-sdk-version 24 --target-sdk-version 34 --version-name "$VERSION" --version-code "$CODE" $debug $w/res.zip
     compile $w/classes $(find src $w/gen -name '*.java')
     "$TOOLS/d8" --release --min-api 24 --lib "$JAR" --output $w/pack $(find $w/classes -name '*.class')
@@ -84,8 +78,6 @@ sign() { # فقط برای آزمایش؛ کلید واقعی هیچ وقت ای
 mkdir -p work/assets/fonts
 cp ../src/fonts/*.ttf ../src/fonts/Vazirmatn-LICENSE.txt ../engine/TinyASR-LICENSE.txt work/assets/fonts/
 engine
-model fa.tzf a80a02ad9ebf8d07b44ab748f7117a76406dab060b4db24d919095e4aab18d8e
-model silero_vad.onnx f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31
 words
 if [ "$1" = release ]; then
     native arm64-v8a

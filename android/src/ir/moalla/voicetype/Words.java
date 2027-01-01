@@ -8,21 +8,27 @@ import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * مغز کیبورد: شکلِ کشیده‌شده روی کلیدها را به کلمه تبدیل می‌کند، کلمه پیشنهاد می‌دهد و غلط تایپی را می‌فهمد.
+ * مغز کیبورد: برداشتِ مدلِ سوایپ از مسیر انگشت را به کلمه تبدیل می‌کند، کلمه پیشنهاد می‌دهد و غلط تایپی را می‌فهمد.
  * دو کلمه‌ی قبل را هم در نظر می‌گیرد و از خود کاربر یاد می‌گیرد. به اندروید وابسته نیست.
  */
 final class Words {
     static final String PERSIAN = "ضصثقفغعهخحجشسیبلاتنمکگظطژزرذدپوچ", ENGLISH = "qwertyuiopasdfghjklzxcvbnm";
-    /** وزن‌ها با سوایپِ ساختگیِ جمله‌هایی که مدل ندیده تنظیم شده‌اند (test/SwipeTest.java). */
-    static float pathCost = 26f, letterCost = 1.2f, endCost = 2.9f, common = 1.05f, trust = -15.5f, rare = -12f, sure = 2.5f;
+    /** سهمِ جمله در سوایپ و پاداشِ کلمه‌ی بلندتر؛ با سوایپ‌های واقعی تنظیم شده‌اند (test/SwipeTest.java). */
+    static float sentence = 0.6f, longer = 0.6f;
+    static float trust = -15.5f, rare = -12f, sure = 2.5f;
     /** کلمه‌ی پیش از مکان‌نما: START شروع جمله است و UNKNOWN چیزی که در واژه‌نامه نیست. */
     static final int START = 0, UNKNOWN = -1;
 
-    private static final int N = 40, BAND = 5, SPARE = 4000;
+    private static final int SPARE = 4000, LONGEST = 30;
+    /** شروعِ کلمه‌ای که از این نامحتمل‌تر شود دنبال نمی‌شود. */
+    private static final double DEAD = Math.exp(-17);
     private static final float FAR = 1e9f, MISS = (float) Math.log(0.3), PAIR = (float) Math.log(0.8), TRIPLE = (float) Math.log(0.9);
     private final String letters;
     private final float[] keyX, keyY;
@@ -34,10 +40,12 @@ final class Words {
     private final float[] now;
     /** شماره‌ی کلیدهای هر کلمه، بی تکرارِ پشت سر هم. */
     private final byte[][] keys;
-    /** کلمه‌ها بر اساس کلید اول و آخر. */
-    private final int[][] ends;
-    private final int[] endSize;
-    private final HashMap<String, Integer> index = new HashMap<>(150000);
+    /** کلمه‌هایی که می‌شود کشید، به ترتیبِ کلیدهایشان؛ و این‌که هر کدام چند کلیدِ اولش با قبلی یکی است. */
+    private int[] order;
+    private byte[] same;
+    private int ordered;
+    /** از نخ اصلی هم بی‌معطلی خوانده می‌شود. */
+    private final ConcurrentHashMap<String, Integer> index = new ConcurrentHashMap<>(150000);
 
     private final int[] rows, tripleOf;
     private final char[] pairNext, tripleNext;
@@ -75,8 +83,6 @@ final class Words {
         weight = new float[text.length];
         now = new float[text.length];
         keys = new byte[text.length][];
-        ends = new int[k * k][];
-        endSize = new int[k * k];
         text[0] = plain[0] = "";
         try (BufferedReader r = new BufferedReader(new InputStreamReader(list, "UTF-8"), 1 << 16)) {
             for (String l; (l = r.readLine()) != null; ) {
@@ -84,6 +90,7 @@ final class Words {
                 put(l.substring(0, tab), -Integer.parseInt(l.substring(tab + 1)) / 100f);
             }
         }
+        sort();
         for (String s : own.split("\n")) for (String w : s.trim().split("\\s+")) add(w, -9.5f);
     }
 
@@ -111,12 +118,39 @@ final class Words {
         keys[i] = code(w);
         index.put(w, i);
         if (w.indexOf('\u200c') >= 0) { String s = w.replace("\u200c", ""); if (!index.containsKey(s)) index.put(s, i); }
-        if (keys[i] != null && keys[i].length > 1) {
-            int b = bucket(keys[i]);
-            if (ends[b] == null) ends[b] = new int[16];
-            else if (endSize[b] == ends[b].length) ends[b] = Arrays.copyOf(ends[b], endSize[b] * 2);
-            ends[b][endSize[b]++] = i;
-        }
+        if (order == null || !drawn(i)) return;
+        int lo = 0, hi = ordered;
+        while (lo < hi) { int m = (lo + hi) >>> 1; if (compare(keys[order[m]], keys[i]) < 0) lo = m + 1; else hi = m; }
+        System.arraycopy(order, lo, order, lo + 1, ordered - lo);
+        System.arraycopy(same, lo, same, lo + 1, ordered - lo);
+        order[lo] = i;
+        ordered++;
+        same[lo] = lo == 0 ? 0 : same(keys[order[lo - 1]], keys[i]);
+        if (lo + 1 < ordered) same[lo + 1] = same(keys[i], keys[order[lo + 1]]);
+    }
+
+    private boolean drawn(int i) { return keys[i] != null && keys[i].length > 1 && keys[i].length <= LONGEST; }
+
+    private void sort() {
+        Integer[] l = new Integer[count];
+        int n = 0;
+        for (int i = 1; i < count; i++) if (drawn(i)) l[n++] = i;
+        Arrays.sort(l, 0, n, (a, b) -> compare(keys[a], keys[b]));
+        order = new int[text.length];
+        same = new byte[text.length];
+        for (int i = 0; i < n; i++) { order[i] = l[i]; same[i] = i == 0 ? 0 : same(keys[order[i - 1]], keys[order[i]]); }
+        ordered = n;
+    }
+
+    private static byte same(byte[] a, byte[] b) {
+        int i = 0;
+        while (i < a.length && i < b.length && a[i] == b[i]) i++;
+        return (byte) i;
+    }
+
+    private static int compare(byte[] a, byte[] b) {
+        int i = same(a, b);
+        return i < a.length && i < b.length ? a[i] - b[i] : a.length - b.length;
     }
 
     /** کلمه‌ای که در واژه‌نامه نیست اضافه می‌شود. */
@@ -130,7 +164,20 @@ final class Words {
 
     // ---------- جمله ----------
 
-    static boolean inWord(char c) { return Character.isLetter(c) || c == '\u200c' || c == '\''; }
+    static boolean inWord(char c) { return Character.isLetter(c) || c == '\u200c' || c == '\'' || mark(c); }
+
+    /** اعراب: فتحه، کسره، ضمه، تنوین‌ها، تشدید، ساکن، الف کوتاه و همزه‌ی بالا. */
+    static boolean mark(char c) { return c >= '\u064b' && c <= '\u0655' || c == '\u0670'; }
+
+    static boolean marked(String s) { for (int i = 0; i < s.length(); i++) if (mark(s.charAt(i))) return true; return false; }
+
+    /** کلمه بدون اعراب. */
+    static String bare(String s) {
+        if (!marked(s)) return s;
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) if (!mark(s.charAt(i))) b.append(s.charAt(i));
+        return b.toString();
+    }
 
     /** دو کلمه‌ی آخرِ این متن. متن نباید وسط یک کلمه تمام شود. */
     synchronized int[] context(CharSequence s) {
@@ -141,7 +188,7 @@ final class Words {
             if (end == 0 || ".!?؟…:\n«(-".indexOf(s.charAt(end - 1)) >= 0) { r[k] = START; if (k == 1) r[0] = START; break; }
             int i = end;
             while (i > 0 && inWord(s.charAt(i - 1))) i--;
-            r[k] = i == end ? UNKNOWN : id(s.subSequence(i, end).toString());
+            r[k] = i == end ? UNKNOWN : id(bare(s.subSequence(i, end).toString()));
             if (i == end) { r[0] = UNKNOWN; break; }
             end = i;
         }
@@ -195,10 +242,29 @@ final class Words {
         return l;
     }
 
+    // ---------- نیم‌فاصله ----------
+
+    private static final Set<String> TAILS = new HashSet<>(Arrays.asList("ها", "های", "هایی", "هایم", "هایت", "هایش", "هایمان", "هایتان", "هایشان", "هام", "هات", "هاش", "هامون", "هاتون", "هاشون", "هاست"));
+    private static final Set<String> ENDS = new HashSet<>(Arrays.asList("ام", "ای", "اند", "ایم", "اید", "تر", "ترین", "ترها"));
+
+    /** «می» و «خواهم» ← «می‌خواهم»؛ null یعنی این دو باید جدا بمانند. d شاید هنوز خوانده نشده باشد. */
+    static String join(String a, String b, Words d) {
+        if (a.length() < 2 || b.length() < 2 || a.indexOf('\u200c') >= 0 && !TAILS.contains(b)) return null;
+        for (int i = 0; i < a.length(); i++) if (!inWord(a.charAt(i)) || a.charAt(i) < 128) return null;
+        String all = a + '\u200c' + b;
+        boolean verb = a.equals("می") || a.equals("نمی"), tail = TAILS.contains(b), end = ENDS.contains(b) && (b.length() > 2 || b.equals("تر") || a.endsWith("ه"));
+        if (!verb && !tail && !end) return null;
+        if (d == null) return tail ? all : null;
+        if (tail && !a.equals("این") && !a.equals("آن") && !a.equals("اون") && d.index.containsKey(a)) return all;
+        Integer i = d.index.get(all);
+        return i != null && d.text[i].equals(all) ? all : null;
+    }
+
     // ---------- یاد گرفتن از کاربر ----------
 
     /** کاربر این کلمه را بعد از آن یکی نوشت. کلمه‌ی ناآشنا از بار دوم شناخته می‌شود، مگر خودش بر آن پافشاری کرده باشد. */
     synchronized void learn(String before, String w, boolean sure) {
+        w = bare(w);
         if (w.length() < 2 || w.length() > 24 || code(w) == null) return;
         Integer i = index.get(w);
         if (i == null) i = index.get(w.toLowerCase(java.util.Locale.ENGLISH));
@@ -239,8 +305,6 @@ final class Words {
         }
     }
 
-    private int bucket(byte[] k) { return k[0] * letters.length() + k[k.length - 1]; }
-
     /** حرف‌هایی که کلید جدا ندارند روی کلید اصلی‌شان نوشته می‌شوند. */
     static char key(char c) {
         switch (c) {
@@ -259,7 +323,7 @@ final class Words {
         StringBuilder b = null;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i), k = key(c);
-            boolean skip = c == '\u200c' || c == '\'' || c == '’';
+            boolean skip = c == '\u200c' || c == '\'' || c == '’' || mark(c);
             if (b == null && (skip || k != c)) b = new StringBuilder(s.length()).append(s, 0, i);
             if (b != null && !skip) b.append(k);
         }
@@ -281,117 +345,75 @@ final class Words {
     // ---------- سوایپ ----------
 
     /**
-     * @param x,y   مسیر انگشت
+     * @param x,y,t مسیر انگشت و زمانِ هر نقطه
      * @param kx,ky وسط کلیدها به ترتیبِ letters
      * @param w,h   اندازه‌ی یک کلید
      * @param context دو کلمه‌ی قبل
      * @return بهترین کلمه‌ها، بهترین اول
      */
-    synchronized List<String> swipe(float[] x, float[] y, int n, float[] kx, float[] ky, float w, float h, int[] context, int want) {
-        prepare(context[0], context[1]);
-        int k = letters.length();
-        float[] px = new float[n], py = new float[n], cx = new float[k], cy = new float[k];
-        for (int i = 0; i < n; i++) { px[i] = x[i] / w; py[i] = y[i] / h; }
-        for (int i = 0; i < k; i++) { cx[i] = kx[i] / w; cy[i] = ky[i] / h; }
-        float[] gx = new float[N], gy = new float[N], tx = new float[N], ty = new float[N], wx = new float[40], wy = new float[40];
-        float long1 = resample(px, py, n, gx, gy);
-        int[] best = new int[want];
-        float[] cost = new float[want];
-        Arrays.fill(best, -1);
-        Arrays.fill(cost, FAR);
-        float[] row = new float[N + 1], old = new float[N + 1];
-        for (int a = 0; a < k; a++) {
-            float da = far(gx[0] - cx[a], gy[0] - cy[a]);
-            if (da > 1.7f) continue;
-            for (int b = 0; b < k; b++) {
-                float db = far(gx[N - 1] - cx[b], gy[N - 1] - cy[b]);
-                if (db > 1.7f) continue;
-                int[] list = ends[a * k + b];
-                for (int q = endSize[a * k + b] - 1; q >= 0; q--) {
-                    int i = list[q];
-                    byte[] c = keys[i];
-                    if (c.length > wx.length) continue;
-                    float long2 = 0;
-                    for (int j = 0; j < c.length; j++) {
-                        wx[j] = cx[c[j]];
-                        wy[j] = cy[c[j]];
-                        if (j > 0) long2 += (float) Math.sqrt(far(wx[j] - wx[j - 1], wy[j] - wy[j - 1]));
-                    }
-                    if (Math.abs(long2 - long1) > 1.4f + 0.3f * long2) continue;
-                    float s = endCost * (da + db) - common * now[i];
-                    if (s >= cost[want - 1]) continue;
-                    s += letterCost * letters(wx, wy, c.length, gx, gy);
-                    if (s >= cost[want - 1]) continue;
-                    resample(wx, wy, c.length, tx, ty);
-                    s += pathCost * path(gx, gy, tx, ty, row, old);
-                    if (s >= cost[want - 1]) continue;
-                    int at = want - 1;
-                    while (at > 0 && cost[at - 1] > s) { cost[at] = cost[at - 1]; best[at] = best[at - 1]; at--; }
-                    cost[at] = s;
-                    best[at] = i;
-                }
-            }
-        }
+    synchronized List<String> swipe(Swipe net, float[] x, float[] y, float[] t, int n, float[] kx, float[] ky, float w, float h, int[] context, int want) {
         List<String> l = new ArrayList<>();
+        if (n < 2) return l;
+        // مدل کیبورد را یک مربعِ صفر تا یک می‌بیند: همه‌ی ستون‌ها، و سه ردیفِ حرف‌ها
+        int k = letters.length(), columns = k == PERSIAN.length() ? 11 : 10;
+        float top = Float.MAX_VALUE;
+        for (int i = 0; i < k; i++) top = Math.min(top, ky[i]);
+        float[] px = new float[n], py = new float[n], cx = new float[k], cy = new float[k];
+        for (int i = 0; i < n; i++) { px[i] = x[i] / w / columns; py[i] = ((y[i] - top) / h + 0.5f) / 3; }
+        for (int i = 0; i < k; i++) { cx[i] = kx[i] / w / columns; cy[i] = ((ky[i] - top) / h + 0.5f) / 3; }
+        float[][] p = net.run(Swipe.even(px, py, t, n), cx, cy, k);
+        prepare(context[0], context[1]);
+
+        // احتمالِ هر لحظه نسبت به بهترین انتخابِ همان لحظه
+        int end = Swipe.STEPS;
+        for (float[] r : p) {
+            float best = 0;
+            for (float v : r) best = Math.max(best, v);
+            for (int i = 0; i < r.length; i++) r[i] /= best;
+        }
+        // کلمه‌های هم‌شروع یک بار حساب می‌شوند: on[j] یعنی انگشت روی کلیدِ jاُم است و off[j] یعنی از آن گذشته
+        double[][] on = new double[LONGEST + 1][end], off = new double[LONGEST + 1][end];
+        double stay = 1;
+        for (int i = 0; i < end; i++) off[0][i] = stay *= p[i][0];
+        int[] best = new int[want];
+        float[] score = new float[want];
+        Arrays.fill(best, -1);
+        Arrays.fill(score, -FAR);
+        int ready = 0, dead = Integer.MAX_VALUE;
+        for (int q = 0; q < ordered; q++) {
+            if (same[q] >= dead) continue;
+            dead = Integer.MAX_VALUE;
+            ready = Math.min(ready, same[q]);
+            int id = order[q];
+            byte[] c = keys[id];
+            while (ready < c.length) {
+                double[] a = on[ready], b = off[ready], a2 = on[ready + 1], b2 = off[ready + 1];
+                int key = c[ready] + 1;
+                double high = a2[0] = ready == 0 ? p[0][key] : 0;
+                b2[0] = 0;
+                for (int i = 1; i < end; i++) {
+                    a2[i] = p[i][key] * (a2[i - 1] + a[i - 1] + b[i - 1]);
+                    b2[i] = p[i][0] * (b2[i - 1] + a2[i - 1]);
+                    if (a2[i] + b2[i] > high) high = a2[i] + b2[i];
+                }
+                ready++;
+                if (high < DEAD) { dead = ready; break; }
+            }
+            if (dead != Integer.MAX_VALUE) continue;
+            double all = on[c.length][end - 1] + off[c.length][end - 1];
+            if (all < 1e-60) continue;
+            float s = (float) Math.log(all) + sentence * now[id] + longer * c.length;
+            if (s <= score[want - 1]) continue;
+            int at = want - 1;
+            while (at > 0 && score[at - 1] < s) { score[at] = score[at - 1]; best[at] = best[at - 1]; at--; }
+            score[at] = s;
+            best[at] = id;
+        }
         for (int i : best) if (i >= 0 && !l.contains(text[i])) l.add(text[i]);
         return l;
     }
 
     private static float far(float x, float y) { return x * x + y * y; }
-
-    /** مسیر را به N نقطه‌ی هم‌فاصله تبدیل می‌کند و طولش را برمی‌گرداند. */
-    private static float resample(float[] x, float[] y, int n, float[] ox, float[] oy) {
-        float all = 0;
-        for (int i = 1; i < n; i++) all += (float) Math.sqrt(far(x[i] - x[i - 1], y[i] - y[i - 1]));
-        float step = all / (N - 1), gone = 0;
-        int at = 1;
-        ox[0] = x[0];
-        oy[0] = y[0];
-        for (int k = 1; k < N - 1; k++) {
-            float want = step * k;
-            while (at < n - 1) {
-                float d = (float) Math.sqrt(far(x[at] - x[at - 1], y[at] - y[at - 1]));
-                if (gone + d >= want) break;
-                gone += d;
-                at++;
-            }
-            float d = (float) Math.sqrt(far(x[at] - x[at - 1], y[at] - y[at - 1])), q = d == 0 ? 0 : Math.min(1, (want - gone) / d);
-            ox[k] = x[at - 1] + (x[at] - x[at - 1]) * q;
-            oy[k] = y[at - 1] + (y[at] - y[at - 1]) * q;
-        }
-        ox[N - 1] = x[n - 1];
-        oy[N - 1] = y[n - 1];
-        return all;
-    }
-
-    /** هر حرفِ کلمه، به ترتیب، چقدر از مسیر انگشت دور است. */
-    private static float letters(float[] wx, float[] wy, int n, float[] gx, float[] gy) {
-        float[] d = new float[N];
-        for (int j = 0; j < n; j++) {
-            float low = j == 0 ? 0 : FAR;
-            for (int i = 0; i < N; i++) {
-                if (j > 0 && d[i] < low) low = d[i];
-                d[i] = low + far(gx[i] - wx[j], gy[i] - wy[j]);
-            }
-        }
-        float m = FAR;
-        for (int i = 0; i < N; i++) if (d[i] < m) m = d[i];
-        return m / n;
-    }
-
-    /** فاصله‌ی دو مسیر؛ کمی جلو و عقب بودن بخشیده می‌شود. */
-    private static float path(float[] ax, float[] ay, float[] bx, float[] by, float[] row, float[] old) {
-        Arrays.fill(old, FAR);
-        old[0] = 0;
-        for (int i = 0; i < N; i++) {
-            Arrays.fill(row, FAR);
-            for (int j = Math.max(0, i - BAND); j <= Math.min(N - 1, i + BAND); j++)
-                row[j + 1] = far(ax[i] - bx[j], ay[i] - by[j]) + Math.min(old[j], Math.min(old[j + 1], row[j]));
-            float[] t = old;
-            System.arraycopy(row, 0, t, 0, N + 1);
-        }
-        return old[N] / N;
-    }
 
     // ---------- پیشنهاد موقع تایپ ----------
 
@@ -426,6 +448,7 @@ final class Words {
 
     /** اگر کلمه‌ای که تمام شده غلط تایپی به نظر برسد، درستش را می‌گوید؛ وگرنه null. */
     synchronized String fix(String typed, int[] context) {
+        if (marked(typed)) return null; // کسی که اعراب می‌گذارد می‌داند چه می‌نویسد
         Integer same = index.get(typed);
         if (same != null && !text[same].equals(typed)) return text[same]; // «میخوام» ← «می‌خوام»
         if (same == null) same = index.get(typed.toLowerCase(java.util.Locale.ENGLISH));
@@ -443,6 +466,75 @@ final class Words {
             if (s > top) { second = top; top = s; best = i; } else if (s > second) second = s;
         }
         return best < 0 || top - second < 1.2f && second > trust ? null : text[best];
+    }
+
+    // ---------- اصلاح با یک لمس ----------
+
+    /** حرف‌هایی که مثل هم شنیده می‌شوند؛ خطای تایپ صوتی بیشتر از این جنس است. */
+    private static final String[] SOUNDS = { "سصث", "زذضظ", "تط", "هح", "اع", "قغ", "بپ", "کگ", "جچ", "ژش", "یئ", "وؤ" };
+
+    private static float swap(char a, char b) {
+        if (a == b) return 0;
+        for (String s : SOUNDS) if (s.indexOf(a) >= 0 && s.indexOf(b) >= 0) return s.length() > 2 || "تهاق".indexOf(s.charAt(0)) >= 0 ? 0.3f : 0.6f;
+        return "اوی".indexOf(a) >= 0 && "اوی".indexOf(b) >= 0 ? 0.8f : 1;
+    }
+
+    /** چقدر باید a را عوض کرد تا b شود؛ بیشتر از limit یعنی دنبالش نرو. */
+    private static float apart(String a, String b, float limit, float[] row) {
+        int n = b.length();
+        for (int j = 0; j <= n; j++) row[j] = j == 0 ? 0 : row[j - 1] + cheap(b.charAt(j - 1));
+        for (int i = 1; i <= a.length(); i++) {
+            float old = row[0], low = row[0] += cheap(a.charAt(i - 1));
+            for (int j = 1; j <= n; j++) {
+                float q = Math.min(old + swap(a.charAt(i - 1), b.charAt(j - 1)), Math.min(row[j] + cheap(a.charAt(i - 1)), row[j - 1] + cheap(b.charAt(j - 1))));
+                old = row[j];
+                row[j] = q;
+                if (q < low) low = q;
+            }
+            if (low > limit) return FAR;
+        }
+        return row[n];
+    }
+
+    /** «ا» و «و» و «ی» و «ه» راحت‌تر جا می‌افتند. */
+    private static float cheap(char c) { return "اویه".indexOf(c) >= 0 ? 0.7f : 1; }
+
+    /** کلمه‌هایی که شاید به‌جای این یکی منظور بوده، با توجه به دو کلمه‌ی قبل و کلمه‌ی بعد. */
+    synchronized List<String> alike(String word, int[] context, String after, int want) {
+        List<String> l = new ArrayList<>();
+        String p = plain(word);
+        if (p.isEmpty() || p.length() > 30) return l;
+        prepare(context[0], context[1]);
+        int n = p.length(), next = after.isEmpty() ? UNKNOWN : id(bare(after));
+        float limit = n <= 3 ? 1.1f : n <= 5 ? 1.7f : 2.3f;
+        float[] row = new float[64], score = new float[want];
+        int[] best = new int[want];
+        Arrays.fill(best, -1);
+        Arrays.fill(score, -FAR);
+        for (int i = 1; i < count; i++) {
+            String q = plain[i];
+            if (Math.abs(q.length() - n) > 2 || q.length() > 60 || now[i] + 4 <= score[want - 1]) continue;
+            if (text[i].equals(word) || text[i].equalsIgnoreCase(word)) continue;
+            float far = apart(p, q, limit, row);
+            if (far > limit) continue;
+            float s = now[i] - 5f * far;
+            if (next > 0) s += Math.max(0, pair(i, next) - weight[next]) * 0.7f;
+            if (s <= score[want - 1]) continue;
+            int at = want - 1;
+            while (at > 0 && score[at - 1] < s) { score[at] = score[at - 1]; best[at] = best[at - 1]; at--; }
+            score[at] = s;
+            best[at] = i;
+        }
+        for (int i : best) if (i >= 0) l.add(text[i]);
+        return l;
+    }
+
+    /** لگاریتم احتمالِ آمدنِ b بعد از a، یا خیلی کم. */
+    private float pair(int a, int b) {
+        if (a >= rows.length - 1) return -FAR;
+        int lo = rows[a], hi = rows[a + 1];
+        while (lo < hi) { int m = (lo + hi) >>> 1; if (pairNext[m] < b) lo = m + 1; else hi = m; }
+        return lo < rows[a + 1] && pairNext[lo] == b ? -(pairP[lo] & 255) / 16f : -FAR;
     }
 
     /** بهای غلطی که p را از q ساخته: کلید کناری طبیعی‌تر از کلید دور است. */

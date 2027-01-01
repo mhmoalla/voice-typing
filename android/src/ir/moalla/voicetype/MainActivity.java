@@ -1,10 +1,6 @@
 package ir.moalla.voicetype;
 
 import android.Manifest;
-import android.app.Activity;
-import android.content.ActivityNotFoundException;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -15,37 +11,30 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings.Secure;
-import android.text.Editable;
-import android.text.InputType;
-import android.text.TextWatcher;
 import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.view.Window;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.List;
 
-/** صفحه‌ی برنامه: راه‌اندازی، جای امتحان، تنظیمات، راهنما و متن‌های قبلی. */
-public final class MainActivity extends Activity {
-    private Ui ui;
+/** صفحه‌ی برنامه: راه‌اندازی، جای امتحان، راهنما و متن‌های قبلی. */
+public final class MainActivity extends Page implements Models.Listener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable watch = this::watch, next = this::go;
-    private LinearLayout page, setup, extra, history;
+    private LinearLayout setup, extra, history;
+    private TextView finish;
     private boolean asked, running;
     private int started;
     private long until;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        Settings.open(this);
         build();
         if (getIntent().getBooleanExtra("mic", false)) askMic();
     }
@@ -60,6 +49,9 @@ public final class MainActivity extends Activity {
     // برگشتن از پنجره‌ی انتخاب کیبورد، صفحه را از نو باز نمی‌کند و فقط فوکوس برمی‌گردد
     @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on) refresh(); }
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { running = false; refresh(); }
+    @Override protected void onStart() { super.onStart(); Models.listen(this); }
+    @Override protected void onStop() { Models.forget(this); super.onStop(); }
+    @Override public void modelsChanged() { refresh(); }
     @Override protected void onDestroy() { main.removeCallbacksAndMessages(null); super.onDestroy(); }
 
     // ---------- وضعیت ----------
@@ -88,11 +80,6 @@ public final class MainActivity extends Activity {
     }
 
     private void openInfo() { open(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
-
-    private void open(Intent i) {
-        try { startActivity(i); }
-        catch (ActivityNotFoundException e) { Toast.makeText(this, "این صفحه در گوشی شما پیدا نشد؛ از تنظیمات گوشی بازش کنید.", Toast.LENGTH_LONG).show(); }
-    }
 
     /** کیبوردی که همین حالا همه‌جا بالا می‌آید. */
     private boolean chosen() {
@@ -135,28 +122,32 @@ public final class MainActivity extends Activity {
         if (ready) {
             c.setBackground(ui.round(ui.accentSoft, 16, 0));
             c.addView(ui.label("آماده است", 18, ui.accentText, 2));
-            c.addView(ui.label(s == 4 ? "هر جا بخواهید چیزی بنویسید، همین کیبورد بالا می‌آید. روی دکمه‌ی بنفشِ میکروفون بزنید و حرف بزنید؛ یا انگشتتان را روی حرف‌ها بکشید." : "هر جا کیبورد باز شود، میکروفون کنار کادر می‌آید.", 15, ui.text, 0));
+            c.addView(ui.label(s == 4 ? "هر جا بخواهید چیزی بنویسید، همین کیبورد بالا می‌آید. روی میکروفون، گوشه‌ی بالای کیبورد، بزنید و حرف بزنید؛ یا انگشتتان را روی حرف‌ها بکشید." : "هر جا کیبورد باز شود، میکروفون کنار کادر می‌آید.", 15, ui.text, 0));
             if (s == 4) c.addView(link("برگشتن به کیبورد قبلی", v -> keyboards().showInputMethodPicker()));
         } else {
             c.addView(ui.label("راه‌اندازی؛ فقط یک بار", 18, ui.text, 2));
             String[] names = { "روشن کردن کیبورد", "انتخاب کیبورد", "اجازه‌ی میکروفون" };
             for (int i = 0; i < 3; i++) c.addView(line(i + 1, names[i], i + 1 < s, i + 1 == s));
             String[] about = {
-                "دکمه را بزنید. در صفحه‌ای که باز می‌شود کلیدِ «کیبورد صوتی معلی» را روشن کنید. گوشی برای هر کیبوردی یک هشدار نشان می‌دهد؛ تأییدش کنید. این برنامه اینترنت ندارد و چیزی را جایی نمی‌فرستد.",
+                "دکمه را بزنید. در صفحه‌ای که باز می‌شود کلیدِ «کیبورد صوتی معلی» را روشن کنید. گوشی برای هر کیبوردی یک هشدار نشان می‌دهد؛ تأییدش کنید. نوشته و صدای شما از گوشی بیرون نمی‌رود.",
                 "در پنجره‌ای که باز می‌شود «کیبورد صوتی معلی» را انتخاب کنید.",
                 "تا برنامه صدای شما را بشنود. صدا از گوشی بیرون نمی‌رود." };
             TextView t = ui.label(about[s - 1], 14, ui.dim, 0);
             t.setPadding(0, ui.dp(10), 0, 0);
             c.addView(t);
-            TextView b = ui.label(s == 1 ? "شروع" : "ادامه", 17, 0xFFFFFFFF, 2);
-            b.setGravity(Gravity.CENTER);
-            b.setBackground(ui.press(ui.accent, 14, 0));
-            b.setOnClickListener(v -> go());
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, ui.dp(54));
-            p.topMargin = ui.dp(14);
-            c.addView(b, p);
+            TextView b = button(s == 1 ? "شروع" : "ادامه", true, v -> go());
+            ((LinearLayout.LayoutParams) b.getLayoutParams()).topMargin = ui.dp(14);
+            c.addView(b);
         }
         setup.addView(c);
+        if (ready && !Models.ready(Models.Lang.FA) && !Models.ready(Models.Lang.EN)) {
+            TextView t = ui.label("برای تایپ صوتی، زبانتان را یک بار دانلود کنید. بعد از آن اینترنت لازم نیست.", 15, ui.text, 1);
+            t.setPadding(0, ui.dp(16), 0, 0);
+            setup.addView(t);
+            ModelActivity.cards(this, ui, setup, Models.Lang.FA);
+        }
+        String f = Settings.finishWord().trim();
+        finish.setText(f.isEmpty() || TextFix.done(f) ? "«تمام»" : "«" + f + "» یا «تمام»، بعد از یک مکث کوتاه");
         showBubble();
         showHistory();
     }
@@ -172,30 +163,9 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) extra.addView(link("گوشی گفت «تنظیم محدودشده»؟ این‌جا را بزنید، بعد سه‌نقطه‌ی بالا و «اجازه به تنظیمات محدودشده»", v -> openInfo()));
     }
 
-    private TextView link(String s, View.OnClickListener go) {
-        TextView t = ui.label(s, 14, ui.accentText, 1);
-        t.setPadding(0, ui.dp(12), 0, ui.dp(8));
-        t.setOnClickListener(go);
-        return t;
-    }
     // ---------- ساختن صفحه ----------
 
     private void build() {
-        ui = new Ui(this);
-        Window w = getWindow();
-        w.setStatusBarColor(ui.bg);
-        w.setNavigationBarColor(ui.bg);
-        if (!ui.dark) w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0));
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(ui.bg);
-        scroll.setFillViewport(true);
-        page = column();
-        page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        page.setTextDirection(View.TEXT_DIRECTION_RTL);
-        page.setPadding(ui.dp(18), ui.dp(18), ui.dp(18), ui.dp(40));
-        page.setFocusableInTouchMode(true); // کیبورد خودبه‌خود باز نشود
-        scroll.addView(page);
-
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         ImageView logo = new ImageView(this);
@@ -211,6 +181,9 @@ public final class MainActivity extends Activity {
         setup = column();
         page.addView(setup, gap(16));
 
+        page.addView(button("تنظیمات و تم", false, v -> startActivity(new Intent(this, SettingsActivity.class))), gapHigh(12));
+        page.addView(button("پیام صوتی به متن", false, v -> startActivity(new Intent(this, SoundActivity.class))), gapHigh(8));
+
         title("همین‌جا امتحان کنید");
         EditText tryIt = input("این‌جا را لمس کنید و بعد میکروفون را بزنید…", 4);
         page.addView(tryIt, gap(8));
@@ -220,54 +193,25 @@ public final class MainActivity extends Activity {
         help(board, "نوشتن با کشیدن انگشت", "انگشتتان را بی‌آن‌که بردارید از حرف اول تا آخرِ کلمه بکشید. اگر کلمه‌ی دیگری آمد، از بالای کیبورد درستش را بزنید.");
         help(board, "نگه داشتن کلید", "«آ» روی ا، «ئ» روی ی، «ؤ» روی و، و عددها روی ردیف بالا.");
         help(board, "کره‌ی کنار فاصله", "فارسی و انگلیسی را عوض می‌کند. اگر نگهش دارید، کیبوردهای دیگرِ گوشی را نشان می‌دهد.");
-        help(board, "کشیدن روی کلید فاصله", "مکان‌نما را بین حرف‌ها جابه‌جا می‌کند.");
+        help(board, "نگه داشتن کلید فاصله", "تا نگهش داشته‌اید حرف بزنید؛ رها که کنید، متن نوشته شده است. کشیدن روی همین کلید، مکان‌نما را جابه‌جا می‌کند.");
+        help(board, "درست کردن یک کلمه", "روی کلمه‌ی اشتباه در متن بزنید؛ کلمه‌های نزدیک بالای کیبورد می‌آیند و با یک لمس عوض می‌شود.");
+        help(board, "کشیدن از دکمه‌ی پاک‌کن به چپ", "کلمه‌به‌کلمه پاک می‌کند. اگر انگشت را برگردانید، کلمه‌ها هم برمی‌گردند.");
+        help(board, "کلید اعراب", "فتحه و کسره و ضمه را بالای حرف‌ها باز می‌کند؛ درشت و خوانا.");
+        help(board, "دکمه‌ی گوشه‌ی چپ", "متن‌های کپی‌شده، متن‌های آماده و گفته‌های قبلی.");
         page.addView(board, gap(8));
 
         title("وقتی حرف می‌زنید");
         LinearLayout help = card();
         help(help, "نقطه و ویرگول", "خودش می‌گذارد؛ لازم نیست بگویید.");
-        help(help, "«تمام»", "پیام را می‌فرستد و شنیدن را تمام می‌کند. در کادرهایی که دکمه‌ی فرستادن ندارند، به خط بعد می‌رود.");
+        finish = ui.label("", 15, ui.text, 1);
+        finish.setPadding(0, ui.dp(12), 0, 0);
+        help.addView(finish);
+        help.addView(ui.label( "پیام را می‌فرستد و شنیدن را تمام می‌کند. در کادرهایی که دکمه‌ی فرستادن ندارند، به خط بعد می‌رود.", 14, ui.dim, 0));
         help(help, "«ارسال کن»", "می‌فرستد و به شنیدن ادامه می‌دهد.");
         help(help, "«خط جدید» و «پاراگراف جدید»", "به خط بعد می‌رود.");
         help(help, "«پاکش کن»", "آخرین جمله را برمی‌دارد.");
         help(help, "«توقف تایپ»", "شنیدن را تمام می‌کند و چیزی نمی‌فرستد.");
         page.addView(help, gap(8));
-
-        title("تنظیمات");
-        LinearLayout set = card();
-        toggle(set, "نوشتن با کشیدن انگشت (سوایپ)", "swipe", Settings.swipe());
-        toggle(set, "پیشنهاد کلمه بالای کیبورد", "suggest", Settings.suggest());
-        toggle(set, "غلط تایپی خودش درست شود (با یک بار پاک کردن برمی‌گردد)", "fix", Settings.fix());
-        toggle(set, "کلمه‌های شما را یاد بگیرد؛ فقط در همین گوشی. با خاموش کردن، همه فراموش می‌شود", "learn", Settings.learn());
-        toggle(set, "دستورهای صوتی مثل «تمام» و «خط جدید»", "commands", Settings.commands());
-        toggle(set, "تا کیبورد باز شد، شنیدن خودش شروع شود", "listenOnOpen", Settings.autoStart());
-        toggle(set, "عددها انگلیسی نوشته شوند (123)", "latinDigits", Settings.latinDigits());
-        toggle(set, "متن‌ها در تاریخچه‌ی همین گوشی بمانند", "history", Settings.keepHistory());
-        TextView stop = ui.label("", 15, ui.text, 0);
-        stop.setPadding(0, ui.dp(13), 0, ui.dp(13));
-        int[] times = { 10, 30, 60, 180 };
-        Runnable show = () -> stop.setText("پایان خودکار بعد از " + TextFix.persianDigits(String.valueOf(Settings.autoStop())) + " ثانیه سکوت  (برای تغییر لمس کنید)");
-        stop.setOnClickListener(v -> {
-            int i = 0;
-            while (i < times.length && times[i] <= Settings.autoStop()) i++;
-            Settings.set("autoStop", times[i % times.length]);
-            show.run();
-        });
-        show.run();
-        set.addView(stop);
-        TextView hint = ui.label("اسم‌ها و واژه‌های خاصی که زیاد می‌گویید (هر کدام در یک خط)؛ برنامه آن‌ها را بهتر می‌شناسد:", 14, ui.dim, 0);
-        hint.setPadding(0, ui.dp(8), 0, ui.dp(8));
-        set.addView(hint);
-        EditText words = input("مثلاً: آکادمی معلی", 2);
-        words.setBackground(ui.round(ui.bg, 12, ui.line));
-        words.setText(Settings.words());
-        words.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void afterTextChanged(Editable e) { Settings.set("words", e.toString()); }
-        });
-        set.addView(words);
-        page.addView(set, gap(8));
 
         title("راه دوم: میکروفون شناور");
         extra = card();
@@ -283,14 +227,13 @@ public final class MainActivity extends Activity {
         lock.setImageResource(R.drawable.ic_lock);
         lock.setImageTintList(ColorStateList.valueOf(ui.faint));
         safe.addView(lock, new LinearLayout.LayoutParams(ui.dp(16), ui.dp(16)));
-        TextView t = ui.label("بدون اینترنت کار می‌کند؛ صدا و متن از گوشی بیرون نمی‌رود.", 13, ui.faint, 0);
+        TextView t = ui.label("اینترنت فقط برای دانلودِ زبان‌هاست؛ صدا و متن از گوشی بیرون نمی‌رود.", 13, ui.faint, 0);
         t.setPadding(ui.dp(6), 0, ui.dp(6), 0);
         safe.addView(t);
         page.addView(safe, gap(24));
         TextView version = ui.label("نسخه‌ی " + TextFix.persianDigits(Flavor.VERSION), 12, ui.faint, 0);
         version.setGravity(Gravity.CENTER);
         page.addView(version, gap(4));
-        setContentView(scroll);
     }
 
     private void showHistory() {
@@ -310,10 +253,7 @@ public final class MainActivity extends Activity {
             copy.setContentDescription("کپی");
             copy.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10));
             copy.setBackground(ui.press(0, 10, 0));
-            copy.setOnClickListener(v -> {
-                ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("", it.text));
-                Toast.makeText(this, "کپی شد", Toast.LENGTH_SHORT).show();
-            });
+            copy.setOnClickListener(v -> copy(it.text));
             row.addView(copy, new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42)));
             c.addView(row);
             history.addView(c, gap(history.getChildCount() == 0 ? 0 : 8));
@@ -328,26 +268,11 @@ public final class MainActivity extends Activity {
 
     // ---------- تکه‌های صفحه ----------
 
-    private LinearLayout column() {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        return l;
-    }
-
-    private LinearLayout card() {
-        LinearLayout l = column();
-        l.setBackground(ui.round(ui.card, 16, ui.line));
-        l.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
-        return l;
-    }
-
-    private LinearLayout.LayoutParams gap(int top) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.topMargin = ui.dp(top);
+    private LinearLayout.LayoutParams gapHigh(int top) {
+        LinearLayout.LayoutParams p = gap(top);
+        p.height = ui.dp(50);
         return p;
     }
-
-    private void title(String s) { page.addView(ui.label(s, 17, ui.text, 2), gap(26)); }
 
     private View line(int number, String title, boolean done, boolean now) {
         LinearLayout l = new LinearLayout(this);
@@ -357,7 +282,7 @@ public final class MainActivity extends Activity {
         if (done) {
             ImageView i = new ImageView(this);
             i.setImageResource(R.drawable.ic_check);
-            i.setImageTintList(ColorStateList.valueOf(0xFFFFFFFF));
+            i.setImageTintList(ColorStateList.valueOf(ui.onAccent));
             i.setPadding(ui.dp(5), ui.dp(5), ui.dp(5), ui.dp(5));
             i.setBackground(ui.round(ui.accent, 14, 0));
             i.setContentDescription("انجام شده");
@@ -373,41 +298,5 @@ public final class MainActivity extends Activity {
         t.setPadding(ui.dp(12), 0, ui.dp(12), 0);
         l.addView(t);
         return l;
-    }
-    private void help(LinearLayout to, String say, String does) {
-        TextView a = ui.label(say, 15, ui.text, 1), b = ui.label(does, 14, ui.dim, 0);
-        a.setPadding(0, ui.dp(to.getChildCount() == 0 ? 0 : 12), 0, 0);
-        to.addView(a);
-        to.addView(b);
-    }
-
-    private void toggle(LinearLayout to, String text, String key, boolean on) {
-        Switch s = new Switch(this);
-        s.setText(text);
-        s.setTextSize(15);
-        s.setTextColor(ui.text);
-        s.setTypeface(Ui.medium());
-        s.setPadding(0, ui.dp(11), 0, ui.dp(11));
-        s.setChecked(on);
-        int[][] states = { { android.R.attr.state_checked }, { } };
-        s.setThumbTintList(new ColorStateList(states, new int[] { ui.accent, ui.faint }));
-        s.setTrackTintList(new ColorStateList(states, new int[] { (ui.accent & 0xFFFFFF) | 0x66000000, (ui.faint & 0xFFFFFF) | 0x44000000 }));
-        s.setOnCheckedChangeListener((v, x) -> { Settings.set(key, x); if (key.equals("learn") && !x) VoiceKeyboard.forgetWords(this); });
-        to.addView(s);
-    }
-
-    private EditText input(String hint, int lines) {
-        EditText e = new EditText(this);
-        e.setHint(hint);
-        e.setHintTextColor(ui.faint);
-        e.setTextColor(ui.text);
-        e.setTextSize(16);
-        e.setTypeface(Ui.medium());
-        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        e.setMinLines(lines);
-        e.setGravity(Gravity.TOP | Gravity.START);
-        e.setBackground(ui.round(ui.card, 16, ui.line));
-        e.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
-        return e;
     }
 }

@@ -1,13 +1,15 @@
 // پل بین جاوا و موتور TinyASR. متن‌ها به شکل بایت‌های UTF-8 رد و بدل می‌شوند.
 #define _GNU_SOURCE
-#include <android/asset_manager.h>
-#include <android/asset_manager_jni.h>
+#include <fcntl.h>
 #include <jni.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 #include "tinyasr.h"
 
 #define FN(r, name) JNIEXPORT r JNICALL Java_ir_moalla_voicetype_Native_##name
@@ -42,23 +44,26 @@ static char *in(JNIEnv *e, jbyteArray a) {
     return s;
 }
 
-FN(jlong, load)(JNIEnv *e, jclass k, jobject manager, jstring asr, jstring vad) {
-    AAssetManager *m = AAssetManager_fromJava(e, manager);
-    const char *p = (*e)->GetStringUTFChars(e, asr, NULL);
-    AAsset *a = AAssetManager_open(m, p, AASSET_MODE_BUFFER);
-    (*e)->ReleaseStringUTFChars(e, asr, p);
-    p = (*e)->GetStringUTFChars(e, vad, NULL);
-    AAsset *v = AAssetManager_open(m, p, AASSET_MODE_BUFFER);
-    (*e)->ReleaseStringUTFChars(e, vad, p);
+// فایل را یک‌جا به حافظه نگاشت می‌کند؛ موتور از رویش رونوشت خودش را برمی‌دارد
+static void *map(JNIEnv *e, jstring path, size_t *n) {
+    const char *p = (*e)->GetStringUTFChars(e, path, NULL);
+    int f = p ? open(p, O_RDONLY | O_CLOEXEC) : -1;
+    if (p) (*e)->ReleaseStringUTFChars(e, path, p);
+    if (f < 0) return NULL;
+    struct stat s;
+    void *m = fstat(f, &s) == 0 && s.st_size > 0 ? mmap(NULL, *n = (size_t)s.st_size, PROT_READ, MAP_PRIVATE, f, 0) : MAP_FAILED;
+    close(f);
+    return m == MAP_FAILED ? NULL : m;
+}
+
+FN(jlong, load)(JNIEnv *e, jclass k, jstring asr, jstring vad) {
+    size_t an = 0, vn = 0;
+    void *a = map(e, asr, &an), *v = map(e, vad, &vn);
     char err[512] = "model file is missing";
     tinyasr_models *r = NULL;
-    // فایل‌ها داخل APK فشرده نیستند، پس همان‌جا خوانده می‌شوند و چیزی روی حافظه‌ی گوشی باز نمی‌شود
-    if (a && v) {
-        const void *ab = AAsset_getBuffer(a), *vb = AAsset_getBuffer(v);
-        if (ab && vb) r = tinyasr_load(ab, (size_t)AAsset_getLength64(a), vb, (size_t)AAsset_getLength64(v), err, sizeof err);
-    }
-    if (a) AAsset_close(a);
-    if (v) AAsset_close(v);
+    if (a && v) r = tinyasr_load(a, an, v, vn, err, sizeof err);
+    if (a) munmap(a, an);
+    if (v) munmap(v, vn);
     if (!r) fail(e, err);
     return (jlong)(intptr_t)r;
 }
