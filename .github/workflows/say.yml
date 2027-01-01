@@ -1,0 +1,20 @@
+name: Say
+on:
+  push:
+    branches: [say-trial]
+permissions:
+  contents: read
+jobs:
+  say:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install -q piper-tts scipy
+          B=https://huggingface.co/rhasspy/piper-voices/resolve/main/fa/fa_IR
+          for v in amir gyro ganji ganji_adabi reza_ibrahim; do (curl -sfL -o $v.onnx $B/$v/medium/fa_IR-$v-medium.onnx && curl -sfL -o $v.onnx.json $B/$v/medium/fa_IR-$v-medium.onnx.json || rm -f $v.onnx) & done; wait
+          ls -l *.onnx
+          python say.py
+      - uses: actions/upload-artifact@v4
+        with: { name: said, path: said, retention-days: 3 }
