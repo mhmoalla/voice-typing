@@ -61,7 +61,7 @@ final class ThemeCard extends View {
         r.set(left, top, right, h - top);
         p.setColor(t.board);
         c.drawRoundRect(r, round, round, p);
-        r.set(left + pad + wide, top + pad, right - pad - wide, top + pad + high - 2 * m);
+        r.set(right - pad - m - wide * 1.5f, top + pad, right - pad - m, top + pad + high - 2 * m);
         p.setColor(t.accent);
         c.drawRoundRect(r, high / 2, high / 2, p);
         p.setTypeface(Ui.medium());

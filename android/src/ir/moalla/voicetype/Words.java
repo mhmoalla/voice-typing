@@ -271,11 +271,34 @@ final class Words {
         String s = i == null ? w : text[i];
         int n = plus(s);
         mineTotal++;
+        if (i == null && sure && n < 2) mine.put(s, n = 2); // وگرنه بعد از بسته شدنِ کیبورد فراموش می‌شد
         if (i == null && (sure || n >= 2)) add(s, -11f);
         int b = context(before)[1];
         if (index.containsKey(s) && b >= 0) plus(text[b] + " " + s);
         changed = true;
         if (mine.size() > 6000) for (java.util.Iterator<Map.Entry<String, Integer>> it = mine.entrySet().iterator(); it.hasNext(); ) if (it.next().getValue() < 2) it.remove();
+    }
+
+    /**
+     * پیامی که با صدا نوشته شد و کاربر فرستادش: هر کلمه‌ی گفته‌شده‌ای که هنوز در متن مانده درست بوده است.
+     * کلمه‌ای که کاربر عوض کرده دیگر در متن نیست، پس یاد گرفته نمی‌شود.
+     */
+    synchronized int learnSent(String sent, java.util.Set<String> spoken) {
+        int n = 0;
+        for (String[] w : each(sent)) if (spoken.contains(w[1]) && code(w[1]) != null) { learn(w[0], w[1], true); n++; }
+        return n;
+    }
+
+    /** کلمه‌های متن، هر کدام با نوشته‌ی پیش از خودش. */
+    static List<String[]> each(String s) {
+        List<String[]> l = new ArrayList<>();
+        for (int i = 0, a; i < s.length(); i++) {
+            if (!inWord(s.charAt(i))) continue;
+            a = i;
+            while (i < s.length() && inWord(s.charAt(i))) i++;
+            l.add(new String[] { s.substring(Math.max(0, a - 120), a), bare(s.substring(a, i)) });
+        }
+        return l;
     }
 
     private int plus(String s) {

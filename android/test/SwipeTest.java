@@ -66,6 +66,12 @@ public final class SwipeTest {
         if (!w.knows(x) || !w.next(c[0], c[1], 3).contains(x) || w.fix(x, c) != null) throw new AssertionError("not learned: " + w.next(c[0], c[1], 3));
         String s = w.save();
         if (s == null || w.save() != null || !s.contains(b.trim() + " " + x + "\t2\n")) throw new AssertionError(s);
+        // پیامِ صوتیِ فرستاده‌شده: کلمه‌ی اصلاح‌نشده با همان یک بار یاد گرفته می‌شود و بعد از بسته شدن هم می‌ماند؛ کلمه‌ی عوض‌شده نه
+        String kept = fa ? "نردبانچه" : "quixlet", changed = fa ? "گلپرک" : "vromble";
+        w.learnSent(fa ? "سلام، " + kept + " را بیاور." : "Hello, " + kept + " is here.", new java.util.HashSet<>(java.util.Arrays.asList(kept, changed)));
+        if (!w.knows(kept) || w.knows(changed)) throw new AssertionError("sent message: " + w.knows(kept) + " " + w.knows(changed));
+        s = w.save();
+        if (!s.contains(kept + "\t2\n")) throw new AssertionError(s);
         System.out.println("learning ok");
     }
 

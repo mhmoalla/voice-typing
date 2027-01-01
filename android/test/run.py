@@ -251,10 +251,19 @@ def press(name, kind='text'):
     return bool(m)
 
 
+def touch(name):
+    """دکمه‌ای از خود کیبورد؛ uiautomator پنجره‌ی کیبورد را نمی‌بیند، پس خود کیبورد جایش را می‌گوید."""
+    time.sleep(1.2)
+    m = re.findall(r'\{' + re.escape(name) + r'@(\d+ \d+)\}', last(r'VIEWS (.*)') or '')
+    if m:
+        tap(m[0])
+    return bool(m)
+
+
 def keys():
     """جای کلیدهایی که الان روی صفحه‌اند."""
     time.sleep(1.6)
-    return {k: (int(x), int(y)) for k, x, y in re.findall(r'(\S+?)@(\d+),(\d+)', last(r'KEYS (.*)') or '')}
+    return {k: (int(x), int(y)) for k, x, y in re.findall(r'(\S+?)@(\d+),(\d+)', last(r'KEYS (.*)') or wait(r'KEYS (.*)', 15) or '')}
 
 
 def types(k, word):
@@ -285,7 +294,12 @@ def mic():
 
 def more_part():
     """امکانات نسخه‌ی ۱.۳: دانلود با اولین لمسِ میکروفون، اعراب، اصلاح با یک لمس، متن‌ها، فاصله‌ی نگه‌داشته، تم‌ها و پیام صوتی."""
-    sh(f'ime enable {PKG}/.VoiceKeyboard; ime set {PKG}/.VoiceKeyboard')
+    # بعد از نصب، گوشی چند لحظه بعد کیبورد تازه را می‌شناسد
+    for _ in range(20):
+        sh(f'ime enable {PKG}/.VoiceKeyboard; ime set {PKG}/.VoiceKeyboard')
+        if PKG in sh('settings get secure default_input_method'):
+            break
+        time.sleep(1)
     # ۱. اولین لمس میکروفون: انتخاب و دانلود
     speech(None)
     host('chat')
@@ -318,6 +332,9 @@ def more_part():
     s = wait(r'SENT \[(.*)\]', 120 if SLOW else 30)
     ok('"ersal" sends', bool(s) and 'ارسال' not in s and len(s) > 10, str(s))
 
+    n = wait(r'LEARNED (\d+)', 10)
+    ok('words of a sent message are learned', int(n or 0) > 3, str(n))
+
     # ۳. نگه داشتن فاصله
     ref = speech('short')
     host('chat')
@@ -344,7 +361,7 @@ def more_part():
     tap('%d %d' % k['#8'])
     time.sleep(1)
     ok('half space by itself', text() == 'می\u200cخواهم ', f'[{text()}] {last(r"JOIN (.*)")}')
-    sh('input tap %d %d; input tap %d %d' % (*k['#8'], *k['#8']))
+    sh('input tap %d %d & sleep 0.25; input tap %d %d; wait' % (*k['#8'], *k['#8']))
     time.sleep(1)
     ok('double space makes a dot', text() == 'می\u200cخواهم. ', f'[{text()}]')
 
@@ -357,7 +374,7 @@ def more_part():
     shot('more-6-fix-word')
     ok('close words for the wrong word', 'دوست' in ideas, ideas)
     if 'دوست' in ideas:
-        press('دوست')
+        touch('دوست')
         time.sleep(1)
         ok('one tap changes the whole word', text() == 'سلام دوست من', f'[{text()}]')
 
@@ -383,10 +400,10 @@ def more_part():
     # ۸. متن‌ها: پیام قبلی در «گفته‌ها» هست
     host('chat')
     time.sleep(2)
-    ok('texts button', press('متن‌های کپی‌شده و آماده', 'content-desc'))
+    ok('texts button', touch('متن‌های کپی‌شده و آماده'))
     time.sleep(1)
     shot('more-8-clips')
-    press('گفته‌ها')
+    touch('گفته‌ها')
     time.sleep(1)
     shot('more-9-said')
 
@@ -396,13 +413,13 @@ def more_part():
     tap('%d %d' % k['#10'])
     time.sleep(1.5)
     shot('more-10-emoji')
-    ok('emoji search opens', press('جست‌وجوی ایموجی', 'content-desc'))
+    ok('emoji search opens', touch('جست‌وجوی ایموجی'))
     k = keys()
     types(k, 'گل')
     n = int(last(r'EMOJI (\d+)') or 0)
     shot('more-11-emoji-search')
     ok('emoji by name', n > 5 and text() == '', f'{n} [{text()}]')
-    press('🌹')
+    touch('🌹')
     time.sleep(1)
     ok('found emoji is written', len(text()) > 0, f'[{text()}]')
 
@@ -466,6 +483,10 @@ def keyboard_part():
     time.sleep(4)
     shot('app-3-choose')
     ok('comes back by itself', PKG + '/.MainActivity' in str(front()), str(front()))
+    for _ in range(10):
+        if 'InputMethod' in str(re.findall(r'mCurrentFocus[^\n]*', sh('dumpsys window'))) or 'mShowingDialog=true' in sh('dumpsys input_method') or 'Select input method' in sh('dumpsys window windows'):
+            break
+        time.sleep(1)
     ok('keyboard list opens by itself', 'com.android.server.inputmethod' in sh('dumpsys window windows') or 'mShowingDialog=true' in sh('dumpsys input_method') or 'Select input method' in sh('dumpsys window windows') or 'InputMethod' in str(re.findall(r'mCurrentFocus[^\n]*', sh('dumpsys window'))))
     sh('input keyevent 4')
     sh(f'ime set {PKG}/.VoiceKeyboard')

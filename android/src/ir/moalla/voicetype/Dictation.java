@@ -29,6 +29,12 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         Conn conn();
         void changed();
         void message(String text);
+        /** این جمله‌ها از حرفِ کاربر در کادر نوشته شد. */
+        default void wrote(String text) {}
+        /** کاربر آخرین جمله را نخواست. */
+        default void unsaid() {}
+        /** کاربر با گفتنِ کلمه‌ی پایان، متن را فرستاد؛ پیش از خالی شدنِ کادر خبر داده می‌شود. */
+        default void sending() {}
     }
 
     private static Dictation one;
@@ -208,7 +214,7 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         if (c == null) return;
         if (host != h) { h.message("جمله‌ای برای پاک کردن نیست."); return; }
         if (typer.hasLive()) { typer.write(c, "", ""); if (state == State.LISTENING) cut(); return; }
-        if (typer.undo(c)) unsay(); else tell("جمله‌ای برای پاک کردن نیست.");
+        host.unsaid(); if (typer.undo(c)) unsay(); else tell("جمله‌ای برای پاک کردن نیست.");
     }
 
     void mark(Host h, String mark) {
@@ -373,7 +379,7 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         Conn c = host.conn();
         if (c == null) return;
         if (!typer.write(c, text, live && !c.finalOnly() ? liveText() : "")) { if (state == State.LISTENING) cut(); }
-        else if (typer.hasLive() || !text.isEmpty()) spoken = !typer.hasLive();
+        else if (typer.hasLive() || !text.isEmpty()) { spoken = !typer.hasLive(); if (!text.isEmpty()) host.wrote(text); }
     }
 
     private static final Set<String>
@@ -395,15 +401,15 @@ final class Dictation implements Engine.Listener, Mic.Listener {
         Conn c = host.conn();
         if (TextFix.finish(t)) {
             ended = mute = true;
-            if (c != null) c.enter();
+            if (c != null) { host.sending(); c.enter(); }
             stop();
         }
         else if (END.contains(p)) stop();
         else if (c == null) return;
         else if (LINE.contains(p)) { typer.newLine(c, 1); typed.append('\n'); }
         else if (PARAGRAPH.contains(p)) { typer.newLine(c, 2); typed.append("\n\n"); }
-        else if (ERASE.contains(p)) { if (typer.undo(c)) unsay(); }
-        else if (SEND.contains(p)) { c.enter(); typer.begin(); typed.append('\n'); }
+        else if (ERASE.contains(p)) { host.unsaid(); if (typer.undo(c)) unsay(); }
+        else if (SEND.contains(p)) { host.sending(); c.enter(); typer.begin(); typed.append('\n'); }
     }
 
     /** آخرین جمله را از متن تاریخچه هم برمی‌دارد. */

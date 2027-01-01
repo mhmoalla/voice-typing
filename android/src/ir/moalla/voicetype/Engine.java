@@ -211,7 +211,9 @@ final class Engine {
     private void hearFinish() throws JSONException {
         if (!refill.lonely()) return;
         double a = refill.wordFrom;
-        if (!TextFix.finish(refill.hearAgain(a, refill.wordTo))) return;
+        String heard = refill.hearAgain(a, refill.wordTo);
+        if (Flavor.TEST) android.util.Log.i("VoiceType", "ALONE " + heard);
+        if (!TextFix.finish(heard) && !TextFix.nearFinish(heard)) return;
         cut = a - 0.15; // هر چه مدل از خودِ این کلمه فهمیده دور ریخته می‌شود
         close(false);
         committed("تمام.");

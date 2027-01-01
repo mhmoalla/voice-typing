@@ -25,7 +25,7 @@ public final class SettingsActivity extends Page implements Models.Listener {
         super.onCreate(b);
         top("تنظیمات و تم");
 
-        EditText tryIt = input("این‌جا را لمس کنید تا کیبورد باز شود و تغییرها را ببینید", 1);
+        EditText tryIt = input("کیبورد را این‌جا امتحان کنید", 1);
         page.addView(tryIt, gap(14));
 
         title("تم کیبورد");

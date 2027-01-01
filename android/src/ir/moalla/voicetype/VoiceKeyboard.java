@@ -112,7 +112,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
-        if (!restarting) dictation.fieldChanged(this);
+        if (!restarting) { dictation.fieldChanged(this); forgetSpoken(); }
     }
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
@@ -142,6 +142,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         }
         ideas(new ArrayList<>());
         where();
+        watch();
         read();
         capital();
         thinkSoon();
@@ -165,6 +166,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
             if (mine && ns == ne && cs < 0 && !wordBefore(ic).isEmpty() && !wordAfter(ic).isEmpty()) { dictation.stop(); mine = false; }
             if (!mine) { byHand = false; softSpace = false; }
         }
+        watch();
         capital();
         thinkSoon();
     }
@@ -249,8 +251,29 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         return ic == null || !getCurrentInputStarted() ? null : new ImeConn(ic, getCurrentInputEditorInfo());
     }
 
+    /** فقط برای آزمایش خودکار: جای دکمه‌های بیرونِ کلیدها. */
+    private final Runnable views = () -> {
+        StringBuilder b = new StringBuilder();
+        views(board.getRootView(), b);
+        if (!dictation.mine(this)) changed();
+        if (!b.toString().equals(this.seen)) Log.i("VoiceType", "VIEWS " + (this.seen = b.toString()));
+    };
+    private String seen = "";
+
+    private static void views(View v, StringBuilder b) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        CharSequence s = v.getContentDescription() != null ? v.getContentDescription() : v instanceof TextView ? ((TextView) v).getText() : null;
+        if (s != null && s.length() > 0 && v.getWidth() > 0) {
+            int[] at = new int[2];
+            v.getLocationOnScreen(at);
+            b.append('{').append(s.toString().replace('\n', ' ')).append('@').append(at[0] + v.getWidth() / 2).append(' ').append(at[1] + v.getHeight() / 2).append('}');
+        }
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) views(((android.view.ViewGroup) v).getChildAt(i), b);
+    }
+
     @Override public void changed() {
         if (mic == null) return;
+        if (Flavor.TEST && !dictation.mine(this)) { main.removeCallbacks(views); main.postDelayed(views, 500); }
         boolean busy = dictation.mine(this), search = emoji != null && emoji.searching(), tell = !busy && said != null && !search;
         mic.show(busy ? dictation.state() : Dictation.State.IDLE, said != null ? said : tip, secret, Models.busy() == lang() ? Models.percent() : -1);
         boolean list = !busy && !tell && !secret && !search && !shown.isEmpty();
@@ -274,6 +297,62 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         main.postDelayed(forget, 4500);
         changed();
     }
+
+    // ---------- یاد گرفتن از حرف‌هایی که بی‌اصلاح فرستاده شدند ----------
+
+    /** کلمه‌هایی که با صدا در این کادر آمده‌اند، و آخرین متنِ کادر پیش از فرستادن. */
+    private final java.util.Set<String> spokenWords = new java.util.HashSet<>();
+    private String draft = "";
+    /** آخرین کار، پاک کردن بود؛ کادری که این‌طور خالی شود فرستاده نشده است. */
+    private boolean erasing;
+
+    @Override public void wrote(String text) {
+        if (!learns) return;
+        for (String[] w : Words.each(text)) spokenWords.add(w[1]);
+        erasing = false;
+        watch();
+    }
+
+    @Override public void unsaid() { erasing = true; }
+
+    /** کادرهایی مثل جست‌وجو بعد از فرستادن خالی نمی‌شوند. */
+    @Override public void sending() { watch(); EditorInfo i = getCurrentInputEditorInfo(); if (i != null && sends(i)) learnSent(); }
+
+    private static boolean sends(EditorInfo i) {
+        int a = i.imeOptions & EditorInfo.IME_MASK_ACTION;
+        return (i.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 && (a == EditorInfo.IME_ACTION_SEND || a == EditorInfo.IME_ACTION_SEARCH || a == EditorInfo.IME_ACTION_GO || a == EditorInfo.IME_ACTION_DONE);
+    }
+
+    /** پیام‌رسان با فرستادن، کادر را خالی می‌کند؛ همان لحظه یعنی کاربر متن را پذیرفته است. */
+    private void watch() {
+        if (spokenWords.isEmpty()) return;
+        InputConnection ic = getCurrentInputConnection();
+        CharSequence a = ic == null ? null : ic.getTextBeforeCursor(3000, 0), b = a == null ? null : ic.getTextAfterCursor(1000, 0);
+        if (a == null) return;
+        String s = b == null ? a.toString() : a.toString() + b;
+        if (!s.trim().isEmpty()) { draft = s; return; }
+        if (erasing) forgetSpoken(); else if (!draft.isEmpty()) learnSent();
+    }
+
+    private void learnSent() {
+        String s = draft;
+        java.util.Set<String> spoken = new java.util.HashSet<>(spokenWords);
+        forgetSpoken();
+        if (!learns || spoken.isEmpty()) return;
+        Context app = getApplicationContext();
+        READER.execute(() -> {
+            int n = 0;
+            for (int i = 0; i < 2; i++) { // در یک پیام فارسی و انگلیسی با هم می‌آیند
+                Words w;
+                synchronized (WORDS) { w = WORDS[i]; }
+                if (w != null) n += w.learnSent(s, spoken);
+            }
+            if (Flavor.TEST) Log.i("VoiceType", "LEARNED " + n);
+        });
+        save(app);
+    }
+
+    private void forgetSpoken() { spokenWords.clear(); draft = ""; erasing = false; }
 
     // ---------- ظاهر ----------
 
@@ -748,6 +827,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         if (ic == null) return;
         touched = SystemClock.elapsedRealtime();
         erased.clear();
+        erasing = false;
         boolean mark = s.length() == 1 && ".،؛:؟!,;?".contains(s), letter = Character.isLetter(s.charAt(0));
         if (dictation.mine(this)) dictation.touch();
         if (dictation.spoken() && mark && spaceBefore(ic)) dictation.mark(this, s);
@@ -802,6 +882,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         if (ic == null) return;
         if (dictation.mine(this)) dictation.touch();
         erased.clear();
+        erasing = code == Board.ERASE;
         long past = touched - spaceAt;
         spaceAt = code == Board.SPACE ? touched : 0;
         boolean ours = dictation.spoken() || softSpace; // فاصله همین حالا هم گذاشته شده است
@@ -835,7 +916,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
                 if (!last.isEmpty() && wordBefore(ic).equals(last) && TextUtils.isEmpty(ic.getSelectedText(0))) ic.deleteSurroundingText(last.length(), 0);
                 else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
                 break;
-            case Board.ENTER: enter(ic); break;
+            case Board.ENTER: sending(); enter(ic); break;
         }
     }
 
@@ -854,6 +935,7 @@ public final class VoiceKeyboard extends InputMethodService implements Dictation
         InputConnection ic = getCurrentInputConnection();
         if (ic == null || emoji != null && emoji.searching()) return;
         touched = SystemClock.elapsedRealtime();
+        erasing = !back;
         if (back) { if (!erased.isEmpty()) ic.commitText(erased.pop(), 1); return; }
         if (dictation.mine(this)) dictation.touch();
         CharSequence s = ic.getTextBeforeCursor(LOOK_BACK, 0);

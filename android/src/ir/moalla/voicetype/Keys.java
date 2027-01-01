@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PathMeasure;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
@@ -187,7 +188,7 @@ final class Keys extends View {
             else if (k.code == Board.TEXT && Words.mark(k.text.charAt(0))) mark(c, k.text, x, y, r.width(), r.height(), ui.text, ui.faint);
             else if (k.code == Board.MARKS) {
                 label(c, "ب", x, y + ui.dp(5), ui.dp(19), ui.text);
-                sign(c, "\u064e", x + ui.dp(1), y - ui.dp(9), ui.dp(15), ui.dp(7), ui.accentText);
+                sign(c, "\u064e", x + ui.dp(1), y - ui.dp(10), ui.dp(16), ui.dp(8), ui.accentText);
             }
             else if (k.code == Board.HALF_SPACE) {
                 String[] s = k.label.split("\n");
@@ -230,10 +231,20 @@ final class Keys extends View {
             p.setTextSize(200);
             p.setTextAlign(Paint.Align.LEFT);
             m = new Path();
-            Path seat = new Path();
-            p.getTextPath("\u0640" + s, 0, s.length() + 1, 0, 0, m);
-            p.getTextPath("\u0640", 0, 1, 0, 0, seat);
-            m.op(seat, Path.Op.DIFFERENCE);
+            Path all = new Path(), one = new Path();
+            RectF seat = new RectF(), part = new RectF();
+            p.getTextPath("\u0640", 0, 1, 0, 0, all);
+            all.computeBounds(seat, true);
+            p.getTextPath("\u0640" + s, 0, s.length() + 1, 0, 0, all);
+            // فقط خط‌هایی که بالا یا پایینِ کرسی‌اند؛ خودِ کرسی کنار می‌رود
+            PathMeasure each = new PathMeasure(all, false);
+            do {
+                one.reset();
+                each.getSegment(0, each.getLength(), one, true);
+                one.close();
+                one.computeBounds(part, true);
+                if (part.top > seat.centerY() || part.bottom < seat.centerY()) m.addPath(one);
+            } while (each.nextContour());
             marks.put(s, m);
         }
         RectF b = new RectF();
