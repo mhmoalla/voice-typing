@@ -30,11 +30,14 @@ jobs:
           B=https://huggingface.co/rhasspy/piper-voices/resolve/main/fa/fa_IR/amir/medium/fa_IR-amir-medium.onnx
           curl -fsSL --retry 5 $B -o /tmp/fa.onnx
           curl -fsSL --retry 5 $B.json -o /tmp/fa.onnx.json
+          G=https://huggingface.co/rhasspy/piper-voices/resolve/main/fa/fa_IR/ganji/medium/fa_IR-ganji-medium.onnx
+          curl -fsSL --retry 5 $G -o /tmp/fa2.onnx
+          curl -fsSL --retry 5 $G.json -o /tmp/fa2.onnx.json
           E=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx
           curl -fsSL --retry 5 $E -o /tmp/en.onnx
           curl -fsSL --retry 5 $E.json -o /tmp/en.onnx.json
           which ffmpeg || (sudo apt-get -q update && sudo apt-get -qy install ffmpeg)
-          /tmp/v/bin/python android/test/speech.py /tmp/fa.onnx android/out/speech /tmp/en.onnx
+          /tmp/v/bin/python android/test/speech.py /tmp/fa.onnx android/out/speech /tmp/en.onnx /tmp/fa2.onnx
           M=https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models
           mkdir -p android/out/models
           for f in fa.tzf en-fa.tzf silero_vad.onnx; do curl -fsSL --retry 5 $M/$f.gz | gunzip > android/out/models/$f; done

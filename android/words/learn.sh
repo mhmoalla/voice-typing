@@ -12,8 +12,8 @@ M=https://huggingface.co/datasets/allenai/MADLAD-400/resolve/main/data
 if [ "$lang" = fa ]; then
     (curl -fsSL --retry 5 $P/OPUS-OpenSubtitles/v2018/mono/fa.txt.gz | gunzip > subs.txt) & a=$!
     H=https://data.hplt-project.org/two/cleaned/pes_Arab
-    (part $M/fa/fa_clean_0000.jsonl.gz gunzip 200; part $M/fa/fa_clean_0009.jsonl.gz gunzip 200) > google.txt & b=$!
-    (part $H/3.jsonl.zst "zstd -dc" 200; part $H/6.jsonl.zst "zstd -dc" 200) > web.txt & c=$!
+    (part $M/fa/fa_clean_0000.jsonl.gz gunzip 110; part $M/fa/fa_clean_0009.jsonl.gz gunzip 110) > google.txt & b=$!
+    (part $H/3.jsonl.zst "zstd -dc" 110; part $H/6.jsonl.zst "zstd -dc" 110) > web.txt & c=$!
     K=https://raw.githubusercontent.com/b00f/lilak/master/src/data
     (curl -fsSL --retry 5 $K/lexicon | cut -d, -f1; curl -fsSL --retry 5 $K/dic_users) > lexicon
     wait $a; wait $b; wait $c

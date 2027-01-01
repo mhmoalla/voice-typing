@@ -107,17 +107,8 @@ final class TextFix {
     /** «تمام»: شنیدن را تمام کن و بفرست. */
     static boolean finish(String t) {
         String p = plain(t);
-        return done(t) || !p.isEmpty() && p.equals(finishWord);
-    }
-
-    /** کلمه‌ی تنهایی که با کلمه‌ی پایانِ کاربر فقط یک حرف فرق دارد؛ مدل کلمه‌ی تک را گاهی کمی اشتباه می‌شنود. */
-    static boolean nearFinish(String t) {
-        String a = plain(t), b = finishWord;
-        if (b.length() < 4 || a.indexOf(' ') >= 0 || Math.abs(a.length() - b.length()) > 1) return false;
-        int i = 0, x = a.length(), y = b.length();
-        while (i < x && i < y && a.charAt(i) == b.charAt(i)) i++;
-        while (x > i && y > i && a.charAt(x - 1) == b.charAt(y - 1)) { x--; y--; }
-        return x - i <= 1 && y - i <= 1;
+        // شباهت کافی نیست: «امسال» و «پارسال» با «ارسال» فقط یک حرف فرق دارند و نباید پیام را بفرستند
+        return done(t) || !finishWord.isEmpty() && (p.equals(finishWord) || p.equals(finishWord + " کن"));
     }
 
     /** خودِ «تمام»، که همیشه کار می‌کند. */

@@ -140,6 +140,7 @@ def text():
 adb('install', '-r', '-g', APK, check=True)
 adb('install', '-r', '-g', HOST, check=True)
 sh('settings put secure show_ime_with_hard_keyboard 1')
+sh('settings put global hide_error_dialogs 1')  # پیامِ «لانچر جواب نمی‌دهد»ِ خود شبیه‌ساز روی برنامه می‌افتاد
 sdk = int(sh('getprop ro.build.version.sdk'))
 print('sdk', sdk, sh('getprop ro.product.cpu.abilist').strip(), W, H, flush=True)
 
@@ -335,6 +336,13 @@ def more_part():
     n = wait(r'LEARNED (\d+)', 10)
     ok('words of a sent message are learned', int(n or 0) > 3, str(n))
 
+    # کلمه‌ی شبیه («پارسال») نباید پیام را بفرستد
+    speech('notsend')
+    host('chat')
+    tap(mic())
+    s = wait(r'SENT \[(.*)\]', 60 if SLOW else 14)
+    ok('a word like "ersal" does not send', not s and len(text()) > 10, f'{s} [{text()}]')
+
     # ۳. نگه داشتن فاصله
     ref = speech('short')
     host('chat')
@@ -463,7 +471,7 @@ def more_part():
         time.sleep(1.2)
         shot(f'more-{i}-settings')
     for name in ('sky', 'paper', 'clear', 'night'):
-        sh(f"run-as {PKG} sed -i '/name=.theme./d; s#</map>#<string name=\"theme\">{name}</string></map>#' shared_prefs/settings.xml; am force-stop {PKG}")
+        sh(f"run-as {PKG} sed -i '/name=.theme./d; s#</map>#<string name=\"theme\">{name}</string>\\n</map>#' shared_prefs/settings.xml; am force-stop {PKG}")
         sh(f'ime set {PKG}/.VoiceKeyboard')
         host('chat')
         time.sleep(3)
@@ -484,11 +492,12 @@ def keyboard_part():
     time.sleep(4)
     shot('app-3-choose')
     ok('comes back by itself', PKG + '/.MainActivity' in str(front()), str(front()))
-    for _ in range(10):
-        if 'InputMethod' in str(re.findall(r'mCurrentFocus[^\n]*', sh('dumpsys window'))) or 'mShowingDialog=true' in sh('dumpsys input_method') or 'Select input method' in sh('dumpsys window windows'):
-            break
-        time.sleep(1)
-    ok('keyboard list opens by itself', 'com.android.server.inputmethod' in sh('dumpsys window windows') or 'mShowingDialog=true' in sh('dumpsys input_method') or 'Select input method' in sh('dumpsys window windows') or 'InputMethod' in str(re.findall(r'mCurrentFocus[^\n]*', sh('dumpsys window'))))
+    def listed():
+        if 'mShowingDialog=true' in sh('dumpsys input_method') or 'InputMethod' in str(re.findall(r'mCurrentFocus[^\n]*', sh('dumpsys window'))) or 'Select input method' in sh('dumpsys window windows'):
+            return True
+        sh('uiautomator dump /sdcard/ui.xml')
+        return 'فارسی و انگلیسی' in sh('cat /sdcard/ui.xml')
+    ok('keyboard list opens by itself', any(listed() or time.sleep(1) for _ in range(8)))
     sh('input keyevent 4')
     sh(f'ime set {PKG}/.VoiceKeyboard')
     time.sleep(1)

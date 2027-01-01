@@ -22,12 +22,13 @@ UNK, MAX, EXTRA = 65535, 64000, 40000  # EXTRA: کلمه‌های درستِ ک�
 PAIRS, TRIPLES = (900000, 700000) if FA else (600000, 400000)
 FIX = str.maketrans({'ي': 'ی', 'ى': 'ی', 'ك': 'ک', 'أ': 'ا', 'إ': 'ا', 'ۀ': 'ه', 'ة': 'ه', '\u0640': None, '\u0670': None, '\u200d': None, '\u200e': None, '\u200f': None, '\u00ac': Z,
                      '’': "'", '`': "'", **{chr(c): None for c in range(0x64b, 0x656)}})
+SUBS = 3  # با گوشی بیشتر محاوره نوشته می‌شود؛ پس زیرنویس‌ها (subs) سه برابرِ متنِ وب حساب می‌شوند
 L = 'آابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهیئؤء'
 TOK = re.compile(f'[{L}{Z}]+|\\S') if FA else re.compile("[A-Za-z]+(?:'[A-Za-z]+)*|\\S")
 STOP = set('.!?؟…:\n-"«»()[]')
 SKIP = set('،,؛;\'*♪')
 BAD = re.compile('^(کون(ی|م|ت|ش|و|ه|تو|شو)?|کیر.{0,3}|کس‌?(کش|شر|خل|کشا).*|کص.*|جنده.*|(ن?می‌?|همی‌?)?گا[ئی]ید.*|بگا(م|ی|د|ه)?|جاکش.*|لاشی.*|دیوث.*|حشری.*|سکس.*|پورن.*|ممه.*|شاش.*|ریدم|ریدی|برین(م|ی)?|عن|گه|گوه.?|تخمی.*|حرومزاد.*|حرامزاد.*|فاحشه.*|عوضی.*)$'
-                 if FA else "^(.*fuck.*|.*shit.*|bitch.*|cunt.*|dick(s|head)?|nigg.*|whore.*|slut.*|puss(y|ies)|cock(s|sucker.*)?|porn.*|.*asshole.*|tits?|faggot.*|sex.*|boobs?|blowjob.*|bastard.*|bullshit.*)$", re.I)
+                 if FA else "^(.*fuck.*|.*shit.*|bitch.*|cunt.*|dick(s|head)?|nigg.*|whore.*|slut.*|puss(y|ies)|cock(s|sucker.*)?|porn.*|.*asshole.*|tits?|faggot.*|sex.*|boobs?|blowjob.*|bastard.*|bullshit.*|l'.*|.*'ii|ofthe|inthe|(?-i:Iike|I'.*I.*|.*[a-z]I.*))$", re.I)
 TAIL = {'ها', 'های', 'هایی', 'هاش', 'هام', 'هات', 'هاشون', 'هامون', 'هاتون', 'هایش', 'هایم', 'هایت', 'هایشان', 'هایمان', 'هایتان', 'هاست', 'هاشان'}
 
 known, verb = {}, {}
@@ -69,15 +70,24 @@ if not FA:
 ENDS = TAIL | {'ام', 'ای', 'اند', 'ایم', 'اید', 'تر', 'ترین', 'تری', 'اش', 'ات', 'شان', 'تان', 'مان', 'شون', 'تون', 'مون'}
 
 
-def right(w):
-    """آیا این کلمه در واژه‌نامه‌ای هست، یا از کلمه‌ای درست و یک پسوند ساخته شده؟"""
+# چسبیده‌های محاوره: کارشون، دستمو، خوبه، کتابا، پدرت
+SPOKEN = sorted('ش م ت ه و ا ی رو مو تو شو شون تون مون شونو تونو مونو اش ام ات ان این ایم اید ها های هاش هام هات هاشون هامون هاتون هارو اشو امو اتو ای ایی هایی یه ست اید یم ین'.split(), key=len, reverse=True)
+
+
+def doubt(w):
+    """کلمه چند بار باید دیده شده باشد تا بماند: در واژه‌نامه هست، از کلمه‌ای درست ساخته شده، یا هیچ‌کدام (اسم یا غلط)."""
     if not FA:
-        return w.lower() in known or w.lower().endswith("'s") and w.lower()[:-2] in known
+        j = w.lower()
+        return 5 if j in known else 40 if j.endswith("'s") and j[:-2] in known else 200
     j = w.replace(Z, '')
     if j in known or j in verb:
-        return True
+        return 5
     a = w.split(Z)
-    return len(a) > 1 and ''.join(a[:-1]) in known and (a[-1] in ENDS or a[-1] in known and len(a[-1]) > 2)
+    if len(a) > 1 and ''.join(a[:-1]) in known and (a[-1] in ENDS or a[-1] in known and len(a[-1]) > 2):
+        return 10
+    if any(j.endswith(e) and len(j) - len(e) > 2 and (j[:-len(e)] in known or j[:-len(e)] in verb) for e in SPOKEN):
+        return 12
+    return 90
 
 
 def tokens(line):
@@ -115,7 +125,8 @@ def tokens(line):
     return r
 
 
-def count(lines):
+def count(job):
+    tag, lines = job
     c, first = Counter(), Counter()
     for i, l in enumerate(lines):
         if i % 100:
@@ -123,7 +134,7 @@ def count(lines):
             c.update(x for x in t if x)
             if not FA:
                 first.update(t[1:2])
-    return c, first
+    return tag, c, first
 
 
 def number(job):
@@ -137,7 +148,7 @@ def number(job):
                 ids.append(0 if x == '' else UNK if x is None else get(x, UNK))
         elif i % 1000 == 0 and len(t) > 4:
             test.append(tag + '\t' + ' '.join('.' if x == '' else '?' if x is None else name[place[x]] if x in place else '~' + x for x in t[1:-1]))
-    return np.array(ids, dtype=np.uint16), test
+    return tag, np.array(ids, dtype=np.uint16), test
 
 
 def batches(tagged=False):
@@ -156,10 +167,12 @@ def batches(tagged=False):
 
 start = time.time()
 said = lambda *a: print(f'[{time.time() - start:.0f}s]', *a, flush=True)
-raw, first = Counter(), Counter()
+raw, talk, first = Counter(), Counter(), Counter()
 with Pool(4) as pool:
-    for c, f in pool.imap_unordered(count, batches()):
+    for tag, c, f in pool.imap_unordered(count, batches(True)):
         raw.update(c)
+        if tag == 'subs':
+            talk.update(c)
         first.update(f)
 said('tokens', sum(raw.values()), 'different', len(raw))
 
@@ -167,7 +180,7 @@ said('tokens', sum(raw.values()), 'different', len(raw))
 group = defaultdict(list)
 for w, n in raw.items():
     group[w.replace(Z, '') if FA else w.lower()].append((n, w))
-total, face = {}, {}
+total, weighed, face = {}, {}, {}
 for j, v in group.items():
     n = sum(a for a, _ in v)
     v.sort(reverse=True)
@@ -182,37 +195,58 @@ for j, v in group.items():
         low = j if big < .6 * max(1, inner) else j[0].upper() + j[1:]
         best = 'I' + j[1:] if j == 'i' or j.startswith("i'") else low
     total[best] = total.get(best, 0) + n
+    weighed[best] = weighed.get(best, 0) + n + (SUBS - 1) * sum(talk[w] for _, w in v)
     face[j] = best
 # کلمه‌ای که هیچ واژه‌نامه‌ای نمی‌شناسد (اسم‌ها، محاوره، غلط) باید خیلی بیشتر دیده شده باشد
-least, strange = 5, 120 if FA else 200
-fine = {w for w in total if right(w)}
-keep = [(n, w) for w, n in total.items() if not BAD.match(w) and (len(w) > 1 or w in ('و', 'a', 'I')) and len(w) < 25 and n >= (least if w in fine else strange)]
-keep.sort(key=lambda a: (-a[0] / (1 if a[1] in fine else 4), a[1]))
+need = {w: doubt(w) for w, n in total.items() if n > 4}
+fine = {w for w, n in need.items() if n < 50}
+keep = [(weighed[w], w) for w, n in total.items() if not BAD.match(w) and (len(w) > 1 or w in ('و' if FA else 'aI')) and len(w) < 25 and n >= need.get(w, 999)]
+keep.sort(key=lambda a: (-a[0] / (1 if a[1] in fine else 3), a[1]))
 more = [a for a in keep[MAX:] if a[1] in fine][:EXTRA]
 keep = keep[:MAX]
 name = [''] + [w for _, w in keep]
 at = {w: i for i, w in enumerate(name) if i}
 place = {w: at[face[w.replace(Z, '') if FA else w.lower()]] for w in raw if face[w.replace(Z, '') if FA else w.lower()] in at}
-everything = sum(raw.values())
+everything = sum(raw.values()) + (SUBS - 1) * sum(talk.values())
 covered = sum(n for n, _ in keep) / everything
 said('words', len(keep), f'cover {100 * covered:.1f}% of the text, rarest count', keep[-1][0])
-del group, raw
+del group, raw, talk
 
-seq, tests = [], []
+seq, tests = {True: [], False: []}, []
 with Pool(4) as pool:
-    for a, t in pool.imap_unordered(number, batches(True)):
-        seq.append(a)
+    for tag, a, t in pool.imap_unordered(number, batches(True)):
+        seq[tag == 'subs'].append(a)
         tests += t
-ids = np.concatenate(seq).astype(np.uint64)
-del seq
-said('numbered', len(ids))
-one = np.bincount(ids[ids != UNK].astype(np.int64), minlength=len(name)).astype(np.float64)
-a, b = ids[:-1], ids[1:]
-good = (a != UNK) & (b != UNK) & ~((a == 0) & (b == 0))
-pk, pc = np.unique((a[good] << np.uint64(16)) | b[good], return_counts=True)
-a, b, c = ids[:-2], ids[1:-1], ids[2:]
-good = (a != UNK) & (b != UNK) & (c != UNK) & (b != 0) & (c != 0)
-tk, tc = np.unique((a[good] << np.uint64(32)) | (b[good] << np.uint64(16)) | c[good], return_counts=True)
+
+
+def merge(a, b):
+    """دو شمارش با هم: a با وزن SUBS."""
+    k = np.concatenate([a[0], b[0]])
+    c = np.concatenate([a[1] * SUBS, b[1]])
+    o = np.argsort(k, kind='stable')
+    k, c = k[o], c[o]
+    start = np.flatnonzero(np.r_[True, k[1:] != k[:-1]])
+    return k[start], np.add.reduceat(c, start)
+
+
+def chains(ids):
+    ids = ids.astype(np.uint64)
+    a, b = ids[:-1], ids[1:]
+    good = (a != UNK) & (b != UNK) & ~((a == 0) & (b == 0))
+    pairs = np.unique((a[good] << np.uint64(16)) | b[good], return_counts=True)
+    a, b, c = ids[:-2], ids[1:-1], ids[2:]
+    good = (a != UNK) & (b != UNK) & (c != UNK) & (b != 0) & (c != 0)
+    return pairs, np.unique((a[good] << np.uint64(32)) | (b[good] << np.uint64(16)) | c[good], return_counts=True)
+
+
+one, found = np.zeros(len(name)), []
+for spoken in (True, False):
+    ids = np.concatenate(seq.pop(spoken))
+    one += np.bincount(ids[ids != UNK].astype(np.int64), minlength=len(name)) * (SUBS if spoken else 1)
+    found.append(chains(ids))
+    said('numbered', len(ids))
+(pk, pc), (tk, tc) = (merge(found[0][i], found[1][i]) for i in (0, 1))
+del found, ids
 said('pairs', len(pk), 'triples', len(tk))
 
 
@@ -263,5 +297,5 @@ for w in ('سلام', 'خیلی', 'حالت', 'می‌خوام', 'صبح', 'خد
     i = at.get(w, 0)
     r = range(rows[i], rows[i + 1])
     print(f'[{w}] ->', ' '.join(show(name[int(pk[x]) & 0xffff]) or '.' for x in sorted(r, key=lambda x: -pc[x])[:10]))
-need = 'سلام می‌خوام نمی‌دونم می‌شه می‌کنم می‌گم کتاب‌ها بچه‌ها خونه مدرسه حجاب نماز قرآن امام دانشگاه برنامه پیام می‌خواهم می‌رود رفته‌ام شده‌اند پنج‌شنبه ممنون خداحافظ مامان بابا گوشی کیبورد واقعا لطفا'.split() if FA else "hello I don't I'm London because the".split()
-print('missing:', [show(w) for w in need if w not in at])
+must = 'سلام می‌خوام نمی‌دونم می‌شه می‌کنم می‌گم کتاب‌ها بچه‌ها خونه مدرسه حجاب نماز قرآن امام دانشگاه برنامه پیام می‌خواهم می‌رود رفته‌ام شده‌اند پنج‌شنبه ممنون خداحافظ مامان بابا گوشی کیبورد واقعا لطفا'.split() if FA else "hello I don't I'm London because the".split()
+print('missing:', [show(w) for w in must if w not in at])
